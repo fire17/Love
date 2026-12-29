@@ -11,6 +11,10 @@ Open **Open Agent Wayz.command** on this Mac, or go to <http://127.0.0.1:54295/c
 
 The current client uses the fork's .blood source suffix. Love implements the route graph, compact scheduler, clocks, scene and camera choices, history, playback projections, journal and interaction reducers, road geometry, label collision, painting commands, timeline, several actors and observer aggregation. JavaScript still owns browser bindings and parts of the application, DOM, text measurement and drawing. The host-inputs.json inventory pins every original JS input and identifies the files adapted by the builder. A file being adapted does not mean every behavior in that file has moved. Layout currently bounds a single graph at 4096 vertices. A 1000-stop reversed chain is in the regression suite. Large graphs still have a quadratic reachability table.
 
+## Source layout
+
+This directory is the host integration source within the compiler fork. The separate Agent Wayz Native application kit contains the offline Python assembler, input inventory, benchmark against the installed Python server, links to the local studio, and compiled assets. Run the assembly and comparison commands below from that kit. The native executable serves the assembled site directly.
+
 ## Build and run locally
 
 The macOS arm64 binaries are included. The assembler needs an installed Agent Wayz checkout, Python 3 and Node. Python runs during assembly. Node starts the local services and provides Studio and its voice bridge. The journal SSE streams and prepared assets are served by the native Love binary.
