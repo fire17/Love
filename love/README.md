@@ -10,6 +10,8 @@ Start with [three editable histories](lab/designs/README.md). The memory design 
 
 Explore [Love Workbench](workbench/README.md) to edit the same design through Worlds, wiring and source, and to inspect the rule behind Apply.
 
+Try [Love Replay](lab/timelines/README.md) to test multiple outputs across time, detect a disclosure missed by the original Worlds and recover when a replacement disagrees after activation.
+
 ## Build the compiler
 
 Start at the repository root on a supported Blood development host with the [0.0.26 bootstrap](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and a working Clang toolchain. The reference upstream revision is [347a5d8](https://github.com/anomalyco/blood/tree/347a5d8c46006fc84a95affff73a202f941c3ba5). Use an empty output folder for the standard library. Keep it beside the compiler. The bootstrap and development compilers may require different standard library formats.

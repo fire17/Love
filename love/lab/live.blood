@@ -21,6 +21,10 @@ pub struct Reply {
 priv struct Slot {
     priv name: str
     priv contract: str
+    priv timeline: Option<Timeline>
+    priv alternate: love.Graph<str>
+    priv comparing: bool
+    priv recovered: str
     priv active: str
     priv previous: str
     priv pending: str
@@ -42,7 +46,8 @@ pub fn Stations.new() -> Stations { Stations { slots: [] } }
 
 priv fn fresh(name: str) -> Slot {
     Slot {
-        name: name.clone(), contract: "", active: "", previous: "", pending: "",
+        name: name.clone(), contract: "", timeline: .None, alternate: love.Graph.new<str>(), comparing: false,
+        recovered: "", active: "", previous: "", pending: "",
         ticket: 0, generation: 0, revision: 0, reviewer: "", pinned: false,
         graph: love.Graph.new<str>(), inputs: Set.new(), output: ""
     }
@@ -80,7 +85,11 @@ priv fn accepts(s: Slot, text: str) -> bool {
     if text.len > 65536 { return false }
     let candidate = std.json.decode<Design>(text) ?? return false
     if !ready(candidate) { return false }
-    if s.active.is_empty() { return true }
+    if s.timeline is .Some(sequence) {
+        let observations = follow(candidate.plan, sequence) ?? return false
+        if !matches_all(observations) { return false }
+    }
+    if s.active.is_empty() { return s.contract.is_empty() || text == s.contract }
     respects(text, s.contract) && (s.active == s.contract || respects(text, s.active))
 }
 
@@ -105,9 +114,25 @@ priv fn install(mut s: Slot, text: str, undo: bool) -> bool {
         let .Some(before) = s.graph.peek(s.output) else { return false }
         if before != answer { return false }
     }
-    if s.generation == 0 { s.contract = text.clone() }
+    if s.timeline is .Some(sequence) {
+        for p in sequence.ports {
+            let .Some(after) = next.read(p.path) else { return false }
+            if s.generation > 0 {
+                let .Some(before) = s.graph.peek(p.path) else { return false }
+                if before != after { return false }
+            }
+        }
+    }
+    if s.contract.is_empty() { s.contract = text.clone() }
     s.output = d.plan.output.clone()
-    s.graph = move next
+    s.comparing = s.timeline is .Some && text != s.contract
+    if s.comparing {
+        s.alternate = move next
+    } else {
+        s.graph = move next
+        if s.timeline is .Some { s.alternate = love.Graph.new<str>() }
+    }
+    s.recovered = ""
     s.inputs = move keys
     s.previous = if undo { "" } else { s.active.clone() }
     s.active = text.clone()
@@ -117,26 +142,81 @@ priv fn install(mut s: Slot, text: str, undo: bool) -> bool {
     true
 }
 
+/// Pinned replacements cannot fail over. Compare private projections before
+/// writing either live graph so a refusal also preserves its demand cache.
+priv fn preview(s: Slot, text: str, changes: Vec<Fact>, ports: Vec<Port>) -> Option<Vec<str>> {
+    let d = std.json.decode<Design>(text) ?? return .None
+    for i in 0..d.plan.parts.len() {
+        if d.plan.parts[i].kind != "input" { continue }
+        let path = d.plan.parts[i].path.clone()
+        let .Some(value) = s.graph.peek(path) else { return .None }
+        for f in changes { if f.path == path { value = f.value.clone() } }
+        d.plan.parts[i].value = move value
+    }
+    let Compiled { graph: g, mocks } = compile_plan(d.plan) ?? return .None
+    let out: Vec<str> = []
+    for p in ports {
+        let .Some(v) = g.read(p.path) else { return .None }
+        out.push(move v)
+    }
+    .Some(move out)
+}
+
+priv fn deliver(mut g: love.Graph<str>, facts: Vec<Fact>) -> bool {
+    let batch: Vec<love.Write<str>> = []
+    for f in facts { batch.push(love.Write.set(f.path, f.value.clone())) }
+    g.submit(move batch) ?? return false
+    let _ = g.drain(2) ?? return false
+    true
+}
+
+/// Checked slots keep the first approved graph warm while a replacement
+/// serves. All formulas are pure. This actor publishes only after comparing
+/// every declared output. A difference invalidates stale tickets and history.
 priv fn apply_facts(mut s: Slot, text: str) -> bool {
     let facts = std.json.decode<Vec<Fact>>(text) ?? return false
     if facts.is_empty() || facts.len() > 128 { return false }
-    let batch: Vec<love.Write<str>> = []
     let seen: Set<str> = Set.new()
     for f in facts {
         if !s.inputs.contains(f.path) || seen.contains(f.path) || f.value.len > 4096 { return false }
         seen.insert(f.path.clone())
-        batch.push(love.Write.set(f.path, f.value.clone()))
     }
-    s.graph.submit(move batch) ?? return false
-    let _ = s.graph.drain(2) ?? return false
+    let compare = s.comparing
+    if compare && s.pinned && s.timeline is .Some(sequence) {
+        let .Some(before) = preview(s, s.contract, facts, sequence.ports) else { return false }
+        let .Some(after) = preview(s, s.active, facts, sequence.ports) else { return false }
+        if before != after { return false }
+    }
+    if !deliver(mut s.graph, facts) { return false }
+    if compare && !deliver(mut s.alternate, facts) { return false }
+    let mismatch = ""
+    if s.timeline is .Some(sequence) {
+        for p in sequence.ports {
+            let trusted = s.graph.read(p.path)
+            if compare && s.alternate.read(p.path) != trusted && mismatch.is_empty() {
+                mismatch = p.path.clone()
+            }
+        }
+    }
+    if !mismatch.is_empty() {
+        s.alternate = love.Graph.new<str>()
+        s.comparing = false
+        s.active = s.contract.clone()
+        s.pending = ""
+        s.previous = ""
+        s.reviewer = ""
+        s.generation += 1
+        s.recovered = move mismatch
+    }
     s.revision += 1
     true
 }
 
+
 priv fn respond(s: Slot, ok: bool, answer: str) -> Reply {
     Reply {
         ok, answer: answer.clone(), generation: s.generation, revision: s.revision,
-        ticket: s.ticket, computed: s.graph.computations()
+        ticket: s.ticket, computed: if s.comparing { s.alternate.computations() } else { s.graph.computations() }
     }
 }
 
@@ -167,10 +247,26 @@ priv fn handle(mut s: Slot, c: Command) -> Reply {
             if !install(mut s, text, true) { return respond(s, false, "failed rollback") }
         },
         "pin" | "unpin" => { s.pinned = c.op == "pin" },
+        "recovery" => return respond(s, true, s.recovered),
+        "observe" => {
+            if s.generation == 0 { return respond(s, false, "no release") }
+            if s.timeline is .Some(sequence) {
+                for p in sequence.ports {
+                    if p.path == c.arg {
+                        let result = if s.comparing { s.alternate.peek(p.path) } else { s.graph.peek(p.path) }
+                        let .Some(value) = result else { return respond(s, false, "missing output") }
+                        return respond(s, true, value)
+                    }
+                }
+            }
+            return respond(s, false, "undeclared output")
+        },
+        "stage_checked" => return respond(s, false, "contract already fixed"),
         "put" | "read" => {
             if s.generation == 0 { return respond(s, false, "no release") }
             if c.op == "put" && !apply_facts(mut s, c.arg) { return respond(s, false, "invalid batch") }
-            let .Some(answer) = s.graph.read(s.output) else { return respond(s, false, "missing output") }
+            let result = if s.comparing { s.alternate.read(s.output) } else { s.graph.read(s.output) }
+            let .Some(answer) = result else { return respond(s, false, "missing output") }
             return respond(s, true, answer)
         },
         _ => return respond(s, false, "unknown operation"),
@@ -183,11 +279,19 @@ pub fn Stations.send(mut stations: Stations, c: Command) -> Reply {
     for i in 0..stations.slots.len() {
         if stations.slots[i].name == c.env { return handle(mut stations.slots[i], c) }
     }
-    if c.op != "stage" || c.env.trim().is_empty() || c.env.len > 64 || stations.slots.len() >= 8 {
+    if (c.op != "stage" && c.op != "stage_checked") || c.env.trim().is_empty() || c.env.len > 64 || stations.slots.len() >= 8 {
         return respond(fresh(""), false, "unknown environment or capacity reached")
     }
     let slot = fresh(c.env)
-    let reply = handle(mut slot, c)
+    let reply = if c.op == "stage_checked" {
+        if c.arg.len > 131072 { return respond(slot, false, "trial too large") }
+        let trial = std.json.decode<Trial>(c.arg) ?? return respond(slot, false, "invalid trial")
+        if std.json.encode(trial.timeline).len > 65536 { return respond(slot, false, "timeline too large") }
+        let design = std.json.encode(trial.design)
+        slot.timeline = .Some(move trial.timeline)
+        slot.contract = design.clone()
+        handle(mut slot, Command { env: c.env.clone(), op: "stage", arg: design, ticket: 0 })
+    } else { handle(mut slot, c) }
     if reply.ok { stations.slots.push(move slot) }
     reply
 }
