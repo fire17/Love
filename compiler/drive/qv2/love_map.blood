@@ -54,6 +54,11 @@ fn love_map(link: blood.query.LinkInputs, sources: Map<blood.link.UnitId, compil
             if points.get_cloned(dest) is .Some(i) { rows[index].calls.push(i) }
         }
     }
+    // The linker can discover the same call edges in different orders.
+    // The map records connectivity, never dynamic execution order.
+    for i in 0..rows.len() {
+        if rows[i].calls.len() > 1 { rows[i].calls.sort() }
+    }
     std.json.encode<LoveMap>(LoveMap { format: "love-map/1", entry: entry.clone(), target: target.clone(), units: move rows })
 }
 
