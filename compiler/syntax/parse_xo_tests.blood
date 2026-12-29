@@ -1,0 +1,33 @@
+namespace blood
+
+test "Love paths use the ordinary typed call representation" {
+    let tree = item_fixture("fn f() { watch xo.trigger.or.param -> xo.a.b.c.whatever.function }")?
+    let calls: u64 = 0
+    for call in tree.exprs {
+        if call.kind is .DotCall { member, args, .. } {
+            assert member == "watch"
+            assert args.len() == 2
+            assert tree.exprs[args[0].value.index()].kind is .Lit { spelling: "\"trigger.or.param\"" }
+            assert tree.exprs[args[1].value.index()].kind is .Lit { spelling: "\"a.b.c.whatever.function\"" }
+            calls += 1
+        }
+    }
+    assert calls == 1
+}
+
+test "Love verbs are contextual, nested and preserve propagation" {
+    for src in ["fn f() { let watch = 7; watch }",
+                "fn f() { let _ = watch(xo.key) }",
+                "fn f() { on xo.user.click -> xo.order.buy? }",
+                "fn f() { emit xo.user.click(7)? }",
+                "fn f() { put xo.a.b(consume(read xo.other))? }",
+                "fn f() { derive xo.bill([\"cost\"], sum)? }",
+                "fn f() { bind xo.slot(quote) }"] {
+        assert item_accepted(src)
+    }
+    for src in ["fn f() { watch xo.x -> other.y }",
+                "fn f() { watch xo.x -> xo. }",
+                "fn f() { on xo.x }", "fn f() { emit xo.event }"] {
+        assert !item_accepted(src)
+    }
+}

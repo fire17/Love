@@ -258,8 +258,52 @@ pub fn assert_takes_operand(c: ParseCursor) -> bool {
     tok.kind is Tok.Punct { p: Punct.Dot } && !tok.newline && tok.span.lo > peek_span(c).hi
 }
 
+/// The root is a real local binding. A dotted suffix is a path, so fields can be
+/// added without changing a nominal record. Dynamic keys use the method form.
+priv fn xo_path(mut c: ParseCursor, mut tree: Surface) -> SurfaceArg fails { Rejected } {
+    let lo = peek_lo(c)
+    if !(peek_kind(c) is Tok.Word) || c.tokens[c.pos].text != "xo" {
+        fail parse_gap(lo, "expected an xo path such as xo.cart.total")
+    }
+    skip_token(mut c)
+    expect_punct(mut c, .Dot)?
+    let path = parse_word_name(mut c, .Member)?
+    while !peek_newline(c) && eat_punct(mut c, .Dot) {
+        path.push(".")
+        path.push(parse_word_name(mut c, .Member)?)
+    }
+    let literal: SurfaceExprKind = .Lit { spelling: "\"$path\"" }
+    let value = emit_expr(mut tree, parsed_span(c, lo), move literal)
+    SurfaceArg { binder: .View, value }
+}
+
+/// Lower to an ordinary method call so the type checker, effect checker,
+/// ownership analysis, VM and native compiler all see the same operation.
+priv fn xo_operation(
+    mut c: ParseCursor, mut tree: Surface, head: TextSpan, move member: str,
+) -> SurfaceExprId fails { Rejected } {
+    let recv = emit_expr(mut tree, peek_span(c), move SurfaceExprKind.Path { name: "xo" })
+    let args: Vec<SurfaceArg> = [xo_path(mut c, mut tree)?]
+    if member == "watch" || member == "on" {
+        expect_punct(mut c, .Arrow)?
+        args.push(xo_path(mut c, mut tree)?)
+    } else if member != "read" && member != "peek" {
+        let more = expr_args(mut c, mut tree)?
+        for arg in more { args.push(arg) }
+    }
+    let kind: SurfaceExprKind = .DotCall { recv, member, member_hi: head.hi, type_args: [], args }
+    emit_expr(mut tree, parsed_span(c, head.lo), move kind)
+}
+
 priv fn expr_word_primary(mut c: ParseCursor, mut tree: Surface, constructors: bool, tspan: TextSpan) -> SurfaceExprId fails { Rejected } {
     let name = parse_word_name(mut c, if constructors { WordPosition.ExprFallback } else { WordPosition.Name })?;
+    if peek_kind(c) is Tok.Word && !peek_newline(c) && c.tokens[c.pos].text == "xo"
+        && next_kind(c) is Tok.Punct { p: Punct.Dot }
+        && (name == "watch" || name == "on" || name == "emit" || name == "put"
+            || name == "bind" || name == "derive" || name == "read" || name == "peek")
+    {
+        return xo_operation(mut c, mut tree, tspan, move name)?
+    }
     let path = if peek_kind(c) is Tok.Pin && peek_lo(c) == tspan.hi {
         let pin_text = c.tokens[c.pos].text[2u64..c.tokens[c.pos].text.len].clone()
         skip_token(mut c);
