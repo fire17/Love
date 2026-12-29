@@ -1,0 +1,2 @@
+{"seed": 431989, "designs": 192, "sha256": "bec13f09973a7d45cd56a298204062668e149c55b037dd58e3fdcdca43a3b27b", "cases": 3264, "prior": 21095, "candidate": 16370, "skipped": 4725, "improved_cases": 1461}
+{"seed": 831553, "designs": 384, "sha256": "0969778fcbd8fb7a134264b721d576ae9ea264736dd89a5ac52fc6846f9679fe", "cases": 6528, "prior": 43920, "candidate": 34193, "skipped": 9727, "improved_cases": 3373}

@@ -170,3 +170,50 @@ test "single writes to derived values and full mailboxes refuse cleanly" {
     assert g.drain(1024)? == 1024
     assert g.read("total") is .Some(10)
 }
+
+priv fn positive(move xs: Vec<Option<i64>>) -> i64 {
+    if copy_first(move xs) > 0 { 1 } else { 0 }
+}
+
+test "an equal intermediate stops work but a direct sibling change still propagates" {
+    let g = Graph.new<i64>()
+    g.derive("exists", ["x"], positive)?
+    g.derive("status", ["exists"], twice)?
+    g.derive("result", ["status", "other"], sum)?
+    g.put("x", 1)?
+    let _ = g.step()?
+    assert g.read("result") is .Some(2)
+    assert g.computations() == 3
+    g.put("x", 2)?
+    let _ = g.step()?
+    assert g.read("result") is .Some(2)
+    assert g.computations() == 4
+    g.submit(move [Write.set("x", 3), Write.set("other", 5)])?
+    let _ = g.step()?
+    assert g.read("result") is .Some(7)
+    assert g.computations() == 6
+    g.put("x", 0)?
+    let _ = g.step()?
+    assert g.read("exists") is .Some(0)
+    g.put("x", -1)?
+    let _ = g.step()?
+    assert g.read("result") is .Some(5)
+    assert g.computations() == 10
+}
+
+test "an equal rebind changes the wire but retains a child's cached value" {
+    let g = Graph.new<i64>()
+    g.derive("source", ["old"], copy_first)?
+    g.derive("view", ["source"], twice)?
+    assert g.read("view") is .Some(0)
+    g.derive("source", ["new"], copy_first)?
+    assert g.read("view") is .Some(0)
+    assert g.computations() == 3
+    g.put("old", 7)?
+    let _ = g.step()?
+    assert g.read("view") is .Some(0)
+    g.put("new", 7)?
+    let _ = g.step()?
+    assert g.read("view") is .Some(14)
+    assert g.computations() == 5
+}

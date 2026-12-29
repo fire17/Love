@@ -33,12 +33,14 @@ priv struct Node<T> {
     priv inputs: Vec<u64>
     priv children: Vec<u64>
     priv dirty: bool
+    priv required: bool
     priv queued: bool
     priv routes: Vec<Edge>
     priv handler: Option<fn(move Notice<T>) -> Vec<Write<T>>>
 }
 
 pub struct Graph<T> {
+    priv same: Option<fn(T, T) -> bool>
     priv names: Map<str, u64>
     priv nodes: Vec<Node<T>>
     priv revision: u64
@@ -47,13 +49,13 @@ pub struct Graph<T> {
 }
 
 pub fn Graph.new<T>() -> Graph<T> {
-    Graph { names: Map.new(), nodes: [], revision: 0, computations: 0, mailbox: std.VecDeque.new() }
+    Graph { same: .None, names: Map.new(), nodes: [], revision: 0, computations: 0, mailbox: std.VecDeque.new() }
 }
 
 priv fn intern<T>(mut g: Graph<T>, path: str) -> u64 {
     if g.names.lookup(path) is .Some(id) { return id }
     let id = g.nodes.len()
-    g.nodes.push(move Node { path: path.clone(), value: .None, routes: [], handler: .None, formula: .None, inputs: [], children: [], dirty: false, queued: false })
+    g.nodes.push(move Node { path: path.clone(), value: .None, routes: [], handler: .None, formula: .None, inputs: [], children: [], dirty: false, required: false, queued: false })
     g.names.insert(path.clone(), id)
     id
 }
@@ -103,6 +105,16 @@ priv fn downstream<T>(mut g: Graph<T>, move ids: Vec<u64>) -> Vec<u64> {
     ids
 }
 
+
+/// Dirty means a dependency may change. Required means the definition
+/// changed or at least one direct input changed its actual value.
+priv fn require_children<T>(mut g: Graph<T>, id: u64) {
+    for i in 0..g.nodes[id].children.len() {
+        let child = g.nodes[id].children[i]
+        g.nodes[child].required = true
+    }
+}
+
 /// Walk the demanded slice with a heap stack. A dirty diamond is computed once.
 priv fn force<T: std.Storable + Clone>(mut g: Graph<T>, id: u64) {
     if !g.nodes[id].dirty { return }
@@ -115,12 +127,21 @@ priv fn force<T: std.Storable + Clone>(mut g: Graph<T>, id: u64) {
         }
         if need is .Some(parent) { stack.push(parent); continue }
         let _ = stack.pop() ?? 0
-        if g.nodes[at].formula is .Some(f) {
+        if g.nodes[at].required && g.nodes[at].formula is .Some(f) {
             let values: Vec<Option<T>> = []
             for input in g.nodes[at].inputs { values.push(g.nodes[input].value.clone()) }
             let evaluate = f
             let answer = evaluate(move values)
-            g.nodes[at].value = .Some(answer.clone())
+            if !g.nodes[at].children.is_empty() {
+                let changed = true
+                if g.nodes[at].value is .Some(old) && g.same is .Some(eq) {
+                    let same = eq
+                    changed = !same(old, answer)
+                }
+                if changed { require_children(mut g, at) }
+            }
+            g.nodes[at].value = .Some(move answer)
+            g.nodes[at].required = false
             g.computations += 1
         }
         g.nodes[at].dirty = false
@@ -262,6 +283,9 @@ pub fn Graph.derive<T: Clone + std.Storable + Eq>(
         inputs.push(parent)
     }
     g.nodes[id].inputs = move inputs
+    let same: fn(T, T) -> bool = { a, b => a == b }
+    g.same = .Some(same)
+    g.nodes[id].required = true
     g.nodes[id].formula = .Some(f)
     g.revision += 1
     let cause = g.revision
@@ -300,7 +324,10 @@ pub fn Graph.step<T: Clone + std.Storable + Eq>(mut g: Graph<T>) -> bool fails {
             if g.nodes[id].value is .Some(was) && was == w.value { continue }
             let old = g.nodes[id].value.clone()
             g.nodes[id].value = .Some(w.value.clone())
-            if !g.nodes[id].children.is_empty() { changed.push(id) }
+            if !g.nodes[id].children.is_empty() {
+                require_children(mut g, id)
+                changed.push(id)
+            }
             notify(g, id, .Change, w.value, old, cause, mut outputs)
         }
     }
