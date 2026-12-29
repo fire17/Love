@@ -1,16 +1,23 @@
 # Agent Wayz in Love
 
-This is a local engine for a followed drive. The application draws the existing Agent Wayz interface, with Love replacing the road, timeline, schedule and camera calculations. The UI and journal still need the existing Agent Wayz checkout.
+The Love engine runs on a real followed drive. It has 50 observable WebAssembly exports plus two functions for processing the observer's own data. Source files use the fork's current `.blood` suffix. A separate executable Flow design in `wayz.love` maps four requests to three processes with five example tests.
 
-- `roads.blood` keeps true prerequisites separate from visible connections. It resolves reading order, incoming drafts, display depth and destinations.
-- `time.blood` selects the event at a playhead, detects retries, and interpolates active, blocked and arrived states.
-- `schedule.blood` plans a dependency graph under lane and release constraints. It returns start and end times, parallelism and the final dependency chain. The same module runs in the live page and in a separate Atlas sandbox.
-- `camera.blood` transforms coordinates, fits a target and anchors zoom on the cursor.
-- `wayz.love` describes the request paths and five small mock checks in Flow. This is an explanatory model. Live inputs use the compiled functions above.
+## What runs where
 
-## Build
+| The operation | Love sources | Host responsibilities |
+|---|---|---|
+| Journal, agent status and replay | event_journal, event_crew, time | Parse records, maintain browser objects, supply timestamps |
+| Dependency graph and forecasting | roads, schedule | Look up identifiers and present the plan |
+| Gesture, keyboard, selection and zoom | event_controls, event_motion, camera | Browser listeners, pointer capture and focus |
+| Timeline | event_timeline, event_tracks, event_paint | DOM, Canvas2D calls, labels and colors |
+| Streets, Nest, Lines | draw_geometry, draw_streets, draw_town, draw_tiles, draw_nest, draw_lines, balloon | Measure fonts, supply viewport data and rasterize drawing commands |
+| Live observation | observatory | Count calls at the export boundary, supply a clock, store samples and open source |
 
-From the Love workspace with the matching SDK run
+The journal service, application shell, some rendering and layout, and Atlas transport remain host code. The Flow design is a deliberately small model. Tests on this model cannot establish equivalence of the full app.
+
+## Build and test
+
+Run from the Love workspace using the matching compiler and SDK.
 
 ```sh
 lovec check drive
@@ -19,6 +26,6 @@ lovec lint drive
 lovec build drive --target wasm32-unknown --release --emit cdylib
 ```
 
-Exports use the Love compiler's slice ABI. Input pointers are byte offsets in Wasm linear memory, followed by element counts. Inspect the functions and unit tests for the row layouts. The browser adapter bounds graphs to 512 stops and any single time column to 65,536 values. Inputs are ordered by time and prerequisites must form a directed acyclic graph. Event times and projected positions use double precision.
+The portable Agent Wayz Live kit carries this same source, browser adapters, a compiled binary, a test runner and a local server. Its README describes the real-browser and differential checks. The original Agent Wayz checkout stays unchanged.
 
-Original rendering, text, UI, event parsing and transport remain host responsibilities. The port targets one followed conversation. Neither the mock timings nor screenshot equality measure throughput.
+Exports use byte offsets into linear memory followed by element counts for each slice. Graphs have up to 512 stops, time columns up to 65,536 values. Prerequisites are acyclic. Cursor caching assumes rows are appended or backfilled with a change in length. See each operation and its tests for input columns and the exact ordering of ties.

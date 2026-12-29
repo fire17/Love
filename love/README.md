@@ -6,7 +6,7 @@ This is a working experimental fork of Blood. The first language extension intro
 
 ## Explore a live application
 
-The [Agent Wayz engine](drive/README.md) computes real map projections, replay, constrained schedules and camera transforms. Its [Flow model](drive/wayz.love) links requests to mock services for isolated experiments. See [Flow](flow/README.md) for generating a map from a new design.
+The [Agent Wayz engine](drive/README.md) computes map projections, schedules, replay, gestures, timeline layout, drawing commands for three map styles and bounded call traces. Its [Flow model](drive/wayz.love) links requests to mock services for isolated experiments. See [Flow](flow/README.md) for generating a map from a new design.
 
 ## Make a design executable
 
