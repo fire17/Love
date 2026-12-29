@@ -33,6 +33,7 @@ priv struct Node<T> {
     priv inputs: Vec<u64>
     priv children: Vec<u64>
     priv dirty: bool
+    priv queued: bool
     priv routes: Vec<Edge>
     priv handler: Option<fn(move Notice<T>) -> Vec<Write<T>>>
 }
@@ -52,7 +53,7 @@ pub fn Graph.new<T>() -> Graph<T> {
 priv fn intern<T>(mut g: Graph<T>, path: str) -> u64 {
     if g.names.lookup(path) is .Some(id) { return id }
     let id = g.nodes.len()
-    g.nodes.push(move Node { path: path.clone(), value: .None, routes: [], handler: .None, formula: .None, inputs: [], children: [], dirty: false })
+    g.nodes.push(move Node { path: path.clone(), value: .None, routes: [], handler: .None, formula: .None, inputs: [], children: [], dirty: false, queued: false })
     g.names.insert(path.clone(), id)
     id
 }
@@ -82,20 +83,23 @@ pub fn Graph.size<T>(g: Graph<T>) -> u64 { g.nodes.len() }
 pub fn Graph.pending<T>(g: Graph<T>) -> u64 { g.mailbox.len() }
 
 /// All nodes downstream of the seeds, including the seeds. Edges may form diamonds.
-priv fn downstream<T>(g: Graph<T>, seeds: Vec<u64>) -> Vec<u64> {
-    let ids: Vec<u64> = []
-    let seen: Set<u64> = Set.new()
-    for id in seeds {
-        if !seen.contains(id) { seen.insert(id); ids.push(id) }
-    }
+/// Both callers provide unique roots. Traversal runs with exclusive access and
+/// no user calls. Clear all visit marks before returning to graph code.
+priv fn downstream<T>(mut g: Graph<T>, move ids: Vec<u64>) -> Vec<u64> {
+    for id in ids { g.nodes[id].queued = true }
     let i: u64 = 0
     while i < ids.len() {
         let id = ids[i]
-        for child in g.nodes[id].children {
-            if !seen.contains(child) { seen.insert(child); ids.push(child) }
+        let n = g.nodes[id].children.len()
+        for k in 0..n {
+            let child = g.nodes[id].children[k]
+            if g.nodes[child].queued { continue }
+            g.nodes[child].queued = true
+            ids.push(child)
         }
         i += 1
     }
+    for id in ids { g.nodes[id].queued = false }
     ids
 }
 
@@ -196,9 +200,8 @@ priv fn notify<T: Clone + std.Storable>(
                 previous: previous.clone(), revision: g.revision, cause, kind
             }
             let out = call(move notice)
-            for w in out {
-                writes.push(move Write { path: w.path.clone(), kind: w.kind, value: w.value.clone() })
-            }
+            if writes.is_empty() { writes = move out }
+            else { for w in move out { writes.push(move w) } }
         }
     }
 }
@@ -238,7 +241,7 @@ pub fn Graph.derive<T: Clone + std.Storable + Eq>(
     if g.pending() >= 1024 { fail .Full }
     let old = g.names.lookup(path)
     let affected: Vec<u64> = []
-    if old is .Some(i) { affected = downstream(g, [i]) }
+    if old is .Some(i) { affected = downstream(mut g, move [i]) }
     for source in sources {
         if source.is_empty() { fail .EmptyPath }
         if source == path { fail .Cycle }
@@ -272,8 +275,10 @@ priv fn validate<T>(g: Graph<T>, writes: Vec<Write<T>>) fails { Error } {
     for w in writes {
         if w.path.is_empty() { fail .EmptyPath }
         if w.kind is .Event { continue }
-        if seen.contains(w.path) { fail .Duplicate }
-        seen.insert(w.path.clone())
+        if writes.len() > 1 {
+            if seen.contains(w.path) { fail .Duplicate }
+            seen.insert(w.path.clone())
+        }
         if g.names.lookup(w.path) is .Some(id) && g.nodes[id].formula is .Some { fail .DerivedWrite }
     }
 }
@@ -295,12 +300,12 @@ pub fn Graph.step<T: Clone + std.Storable + Eq>(mut g: Graph<T>) -> bool fails {
             if g.nodes[id].value is .Some(was) && was == w.value { continue }
             let old = g.nodes[id].value.clone()
             g.nodes[id].value = .Some(w.value.clone())
-            changed.push(id)
+            if !g.nodes[id].children.is_empty() { changed.push(id) }
             notify(g, id, .Change, w.value, old, cause, mut outputs)
         }
     }
     if !changed.is_empty() {
-        let affected = downstream(g, changed)
+        let affected = downstream(mut g, move changed)
         refresh(mut g, affected, cause, mut outputs)
     }
     schedule(mut g, cause, move outputs)
