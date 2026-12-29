@@ -23,9 +23,9 @@ if (top!==parent) {
    return x[Math.ceil(.95*x.length)-1]
   },
   read(){
-   if(!app.story?.last||!app.last?.g)return null
+   if(!app.story?.last||!app.last||(!app.last.g&&!app.last.story?.routes))return null
    const names=(app.last.people||[]).filter(p=>p.place).map(p=>p.name)
-   return {map:app.story.id,n:app.story.last,live:app.pinned,t:app.t,stops:app.last.g.places.size,fps,mean,active:names}
+   return {map:app.story.id,n:app.story.last,live:app.pinned,t:app.t,stops:app.last.g?.places?.size??app.last.total??0,fps,mean,active:names}
   },
   navigate(t){
    if(t===null){app.pinned=true;setPlaying(app.tracking!=='Paused');speed()}

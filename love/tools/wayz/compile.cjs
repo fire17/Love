@@ -1,5 +1,5 @@
 const fs=require('node:fs'),path=require('node:path')
-const atlas=process.env.ATLAS_DIR||path.join(__dirname,'..','Love Atlas')
+const atlas=process.env.ATLAS_DIR||path.join(__dirname,'atlas')
 const read=f=>fs.readFileSync(f,'utf8'),a=f=>read(path.join(atlas,f))
 const src=read('wayz.love')
 const {kernel,suite}=new Function(a('runtime.js')+';return {kernel,suite}')()
@@ -11,7 +11,7 @@ const plan=run('love_plan',src)
  console.log('Passed',checks.length,'mock scenarios')
 })().catch(e=>{console.error(e);process.exitCode=1})
 const code={}
-for(const [id,file,fn] of [['RouteEngine','roads','roads'],['roads','roads','roads'],['camera','camera','camera'],['seek','time','seek'],['schedule','schedule','schedule'],['progress','time','progress']]){
+for(const [id,file,fn] of [['RouteEngine','sparse_roads','sparse_roads'],['roads','sparse_roads','sparse_roads'],['camera','camera','camera'],['seek','time','seek'],['schedule','schedule','schedule'],['progress','time','progress']]){
  const text=read('drive/'+file+'.blood'),i=text.indexOf('pub fn '+fn+'(')
  if(i<0)throw Error('No source for '+id)
  code[id]={file:'drive/'+file+'.blood',line:text.slice(0,i).split('\n').length,code:text.slice(i,text.indexOf('\n}',i)+2)}
@@ -22,7 +22,7 @@ for(const file of fs.readdirSync('drive').filter(x=>x.endsWith('.blood'))){
  const body=read('drive/'+file)
  for(const m of body.matchAll(/@export\("([a-z0-9_]+)"\)/g)){
   const name=m[1]
-  const id=/^draw(2)?_/.test(file)||/event_paint|balloon/.test(file)?'paint':file==='roads.blood'?'roads':file==='schedule.blood'?'schedule':file==='camera.blood'||file==='event_controls.blood'||/gesture|hit|pinch|motion|key/.test(name)?'camera':file==='event_crew.blood'?'move':file==='event_journal.blood'?'accept':/progress|attempt/.test(name)?'progress':'seek'
+  const id=/^draw[0-9]*_/.test(file)||/event_paint|balloon/.test(file)?'paint':file.endsWith('roads.blood')?'roads':file==='schedule.blood'?'schedule':file==='camera.blood'||file==='event_controls.blood'||file==='event3_session.blood'||/gesture|hit|pinch|motion|key/.test(name)?'camera':file==='event_crew.blood'?'move':file==='event_journal.blood'?'accept':/progress|attempt/.test(name)?'progress':'seek'
   exportsByName[name]={id,file:'drive/'+file,line:body.slice(0,m.index).split('\n').length,code:body.slice(m.index,body.indexOf('\n}',m.index)+2)}
  }
 }

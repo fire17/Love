@@ -8,6 +8,13 @@ export BLOOD_JOBS="${BLOOD_JOBS:-1}"
 export BLOOD_CC="${BLOOD_CC:-/opt/homebrew/opt/llvm@20/bin/clang}"
 export BLOOD_WASM_LD="${BLOOD_WASM_LD:-/opt/homebrew/opt/lld@20/bin/wasm-ld}"
 case "${1:-}" in
+ run)
+    case "${2:-}" in --help|-h) exec "$HERE/lovec" "$@" ;; esac
+    if [ "${LOVE_NO_MAP:-0}" != 1 ] && [ "${LOVE_PORT:-}" != off ] && [ "$(uname -s)" = Darwin ] && command -v node >/dev/null 2>&1; then
+        exec node "$HERE/run.cjs" "$@"
+    fi
+    exec "$HERE/lovec" "$@"
+    ;;
  observe)
     shift
     exec node "$HERE/lens.cjs" "$@"
@@ -29,7 +36,7 @@ case "${1:-}" in
     exec node "$HERE/lens.cjs" "$1.wasm"
     ;;
  --help|'')
-    printf '%s\n' 'Love development kit · macOS arm64' 'love live PACKAGE [args]       Run a native process with local observation' 'love web PACKAGE               Build a Wasm playground for a numeric module' 'love observe PATH [args]       Inspect a compatible build' 'love build, test, check, lint  Compiler commands'
+    printf '%s\n' 'Love development kit · macOS arm64' 'love run PACKAGE              Run with an on-demand local process viewer' 'love live PACKAGE [args]       Run a native process with local observation' 'love web PACKAGE               Build a Wasm playground for a numeric module' 'love observe PATH [args]       Inspect a compatible build' 'love build, test, check, lint  Compiler commands'
     if [ "$#" -gt 0 ]; then exec "$HERE/lovec" "$@";fi
     ;;
  *) exec "$HERE/lovec" "$@";;

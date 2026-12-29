@@ -13,13 +13,18 @@
 <section id="focus"></section></article><footer id="note"></footer>
 </main><script>
 /*RUNTIME*/
-const data=/*DATA*/,m=data.map,wasm=data.mode==='wasm',q=id=>document.getElementById(id)
+const data=/*DATA*/,m=data.map,wasm=data.mode==='wasm',proc=data.mode==='process',q=id=>document.getElementById(id)
 const fmt=n=>n.toLocaleString('en-US'),short=u=>u?.name?.split('.').at(-1)??''
 let active=0,follow=true,watch,started=performance.now(),units=m.units,exportIds=new Map()
 const mk=(tag,val,cls='')=>{const n=document.createElement(tag);n.textContent=val;n.className=cls;return n}
 q('title').textContent=m.entry||'Love program'
 q('unit').textContent=wasm?'Calls across the Wasm boundary':'Profile counter increments'
 q('note').textContent=wasm?'The host wraps callable exports. Internal calls are shown as compiler links. Counts only include calls from this page. Run trusted, import-free numeric modules here. ABI argument types come from your source.':'The compiler supplies static links before optimization. Heights show changes between samples. These are block counters. Inlining may move activity to a caller. A dash means no separate measurement was recorded. History holds up to 240 samples.'
+if(proc){
+ q('unit').textContent='Resident memory and CPU'
+ q('spark').setAttribute('aria-label','Resident memory history in KiB')
+ q('note').textContent='macOS process samples are collected while this page is visible. CPU is the operating system estimate. Compiler links describe possible calls. Use love live for per-block activity.'
+}
 if(wasm){
  const raw=new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(data.module),c=>c.charCodeAt(0))),{}).exports
  raw.__wasm_call_ctors?.()
@@ -70,8 +75,13 @@ function draw(){
  q('at').textContent=sample?(sample.ms/1000).toFixed(2)+' s':'Waiting'
  q('counter').textContent=fmt(total(sample))+' total  /  '+n+' samples'
  const deltas=samples.map((s,i)=>Math.max(0,total(s)-(i||n<240?total(samples[i-1]):total(s))))
+ if(proc&&sample){
+  q('status').textContent='Live · native process'
+  q('counter').textContent=(sample.rss/1024).toFixed(2)+' MiB RSS  /  '+sample.cpu+'% CPU'
+  for(let i=0;i<samples.length;i++)deltas[i]=samples[i].rss
+ }
  const peak=Math.max(1,...deltas),width=1024/Math.max(16,n)
- q('spark').innerHTML='<path d="M0 107H1024 M0 55H1024 M0 3H1024" stroke="#376058"/>'+deltas.map((d,i)=>{const h=d/peak*100;return '<rect x="'+(width*i+1)+'" y="'+(107-h)+'" width="'+(width*.83)+'" height="'+h+'" rx="1" fill="'+(i===ix?'#cbf87c':'#75b79a')+'"><title>+'+d+'</title></rect>'}).join('')
+ q('spark').innerHTML='<path d="M0 107H1024 M0 55H1024 M0 3H1024" stroke="#376058"/>'+deltas.map((d,i)=>{const h=d/peak*100;return '<rect x="'+(width*i+1)+'" y="'+(107-h)+'" width="'+(width*.83)+'" height="'+h+'" rx="1" fill="'+(i===ix?'#cbf87c':'#75b79a')+'"><title>'+(proc?d+' KiB':'+'+d)+'</title></rect>'}).join('')
  const filter=q('query').value.trim().toLowerCase()
  const ids=units.map((_,i)=>i).filter(i=>(units[i].name+' '+units[i].file).toLowerCase().includes(filter)).sort((a,b)=>(counts[b]||0)-(counts[a]||0))
  q('shown').textContent=ids.length>200?'First 200 of '+fmt(ids.length):fmt(ids.length)+' visible'
@@ -85,7 +95,7 @@ function draw(){
  if(!u){f.textContent='No application functions in this build.';return}
  f.append(mk('div','Selected function','tag'),mk('h2',u.name),mk('code',(u.file||'No source location')+(u.line?' · line '+u.line:'')))
  const c=counts[active],time=sample?.timing?.[active]
- f.append(mk('p',c===undefined?'No separate measurement':fmt(c)+(wasm?' attempted calls':' counter increments')+(time!==undefined?' · '+time.toFixed(3)+' ms cumulative':'')))
+ f.append(mk('p',proc?'Compiler call graph':c===undefined?'No separate measurement':fmt(c)+(wasm?' attempted calls':' counter increments')+(time!==undefined?' · '+time.toFixed(3)+' ms cumulative':'')))
  for(const [title,js] of [['Called by',incoming[active]],['Calls',[...new Set(u.calls)]]]){
   const box=mk('nav','')
   f.append(mk('h3',title+'  ·  '+js.length),box)

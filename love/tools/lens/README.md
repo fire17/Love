@@ -4,6 +4,14 @@ The Love compiler fork produces a companion named **OUTPUT.love-map.json** for r
 
 This macOS arm64 development kit includes the compiler, its matched standard store, a Love counter decoder compiled to Wasm, a local CLI and viewer. Use a local Node installation and matching LLVM 20 tools. On this Mac the wrapper defaults to Homebrew's llvm@20 and lld@20 binaries. BLOOD_CC, BLOOD_WASM_LD and LOVE_PROFDATA override the paths.
 
+## Default process view
+
+On this Mac, run `love run pulse` from the example folder. While the program runs, the terminal shows a loopback address. Open it for the current RSS and CPU estimate, then select an internal function to follow a link. The process view runs the existing compiler command with its original build mode and arguments. It inspects only a direct child matching the workspace run cache. No changes to the program are required.
+
+This view starts a local Node process and server. Sampling uses macOS process information when the viewer asks for an update. The graph is static. CPU and memory are process measurements and include no per-function timing. Unopened runs do no process sampling. Short programs may exit before you can attach, and standalone scripts and nonstandard cache layouts may have no usable map. Use `love live` for measured block counts or a saved report.
+
+Use `LOVE_PORT=off` for the unwrapped compiler run, or `LOVE_NO_MAP=1` to also disable map generation. If stderr is redirected, the automatic runner keeps it clean unless LOVE_PORT is explicitly set. `LOVE_PORT=0` prints the temporary URL in that case. The viewer is local to this machine and stops when the compiler exits. Do not share private map data.
+
 ## Try two independent programs
 
 From the kit directory, use a separate database per project. The examples contain no observability code.

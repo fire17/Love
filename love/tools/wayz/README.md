@@ -1,5 +1,11 @@
 # Agent Wayz on Love
 
+## Current comparison
+
+Open **Open Agent Wayz Next.command** from the local Agent Wayz Next kit. The latest comparison runs at <http://127.0.0.1:54305/compare>. The viewer shows the active browser functions, the native server profile and the linked Studio project. This directory holds host adapters. Source assembly, the original browser checkout and binary artifacts stay outside this repository. See the matching kit for installation, verification and limitations.
+
+## Earlier measured kit at 18f469d
+
 Open **Open Agent Wayz.command** on this Mac, or go to <http://127.0.0.1:54295/compare> when the viewer is up. Both maps subscribe to the same local journal through the native Love server. The left pane runs the original browser client. The right map runs the port. The comparison injects the same zoom relay and frame meter into both clients. The live time and camera can differ by a frame. For controlled equality use the five deterministic captures in the evidence report.
 
 ## Follow an event through the engine

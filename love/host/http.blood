@@ -68,6 +68,13 @@ pub fn serve_asset(cfg: Settings, mut c: Conn, path: str) -> bool needs { std.os
     let kind = mime(path)
     if kind == "" || !valid_path(path) { return missing(mut c) }
     let .Some(bytes) = scoped_read(cfg.root,path,16_777_216) else { return missing(mut c) }
+    if path == "/shared-routes.js" || path == "/original/shared-routes.js" {
+        let text = bytes.to_str() catch { std.Malformed { .. } => return missing(mut c) }
+        let code = text.replace("Selected conversations","Agents on this map")
+        header(mut c,"200 OK",kind,code.len(),"")
+        c.outbox.push_str(code)
+        return true
+    }
     if path == "/index.html" || path == "/app.html" || path == "/original/index.html" || path == "/original/app.html" {
         let text = bytes.to_str() catch { std.Malformed { .. } => return missing(mut c) }
         let tag = "<script>window.LIVE="
@@ -117,7 +124,7 @@ pub fn metrics(mut c: Conn) -> bool needs { Cpu, std.sys.Clock } {
     json_reply(mut c,"200 OK",text)
 }
 
-pub fn take(cfg: Settings, mut c: Conn) -> bool needs { Cpu, std.os.Libc, std.sys.Clock, std.sys.Fs } {
+pub fn take(cfg: Settings, mut c: Conn, mut cache: Tracks) -> bool needs { Cpu, std.os.Libc, std.sys.Clock, std.sys.Fs } {
     if c.answered || c.inbox.len() > 16384 { return false }
     let end = c.inbox.len()
     if end < 4 { return true }
@@ -131,6 +138,8 @@ pub fn take(cfg: Settings, mut c: Conn) -> bool needs { Cpu, std.os.Libc, std.sy
     let lines = std.text.split(head, "\r\n")
     if lines.len() == 0 { return false }
     c.ancestor = cfg.studio.clone()
+    let route_key = false
+    let other_site = false
     let matched = false
     let local = false
     let length = 0u64
@@ -139,6 +148,11 @@ pub fn take(cfg: Settings, mut c: Conn) -> bool needs { Cpu, std.os.Libc, std.sy
         let pair = lines[i].split_once(":") catch { std.NotFound {} => return false }
         let key = std.text.ascii_lower_str(pair.before)
         if key == "last-event-id" { c.last = std.num.parse_u64(pair.after.trim()) ?? 0 }
+        if key == "x-wayz-key" {
+            if route_key || pair.after.trim() != cfg.secret { c.answered = true; return wrong(mut c) }
+            route_key = true
+        }
+        if key == "sec-fetch-site" && pair.after.trim() != "same-origin" { other_site = true }
         if key == "host" {
             if matched || pair.after.trim() != cfg.addr { c.answered = true; return wrong(mut c) }
             matched = true
@@ -175,6 +189,10 @@ pub fn take(cfg: Settings, mut c: Conn) -> bool needs { Cpu, std.os.Libc, std.sy
     }
     if request[0] != "GET" || length != 0 { return wrong(mut c) }
     c.expires = std.sys.Clock.now() + 15_000_000_000
+    if path.starts_with("/routes/") {
+        if !route_key || other_site { return wrong(mut c) }
+        return routes_get(cfg,mut c,mut cache,path,url.after)
+    }
     if path == "/events" || path == "/original/events" {
         if !allowed(cfg, url.after) { return wrong(mut c) }
         c.stream = true

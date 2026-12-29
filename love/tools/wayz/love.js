@@ -22,27 +22,50 @@ const LoveDrive=(()=>{
  function routes(g){
   const rows=Array.from(g.places.values()),n=rows.length
   if(n>N)throw Error('Map storage limit reached (4096 waypoints).')
-  const base=roadTable(n*32+n*n),matrix=base+n*32
-  const ids=new Map(rows.map((p,i)=>[p.id,i]))
-  const maps=new Map(g.maps.map((m,i)=>[m.id,i]))
-  const data=new Int32Array(core.memory.buffer,base,n*8),grid=new Uint8Array(core.memory.buffer,matrix,n*n)
-  grid.fill(0)
-  for(const [i,p] of rows.entries()){
-   data.set([p.order,maps.get(p.map)??-1,(g.areas.has(p.in)?1:0)|(p.draft&&!p.in&&!p.after.length?2:0),ids.get(p.follows)??-1,0,0,0,0],i*8)
-   for(const dep of p.after)if(ids.has(dep))grid[i*n+ids.get(dep)]=1
+  // Assign compact map ids even when a catalog has empty entries.
+  const ids=new Map(),maps=new Map()
+  let slots=0
+  for(let i=0;i<n;i++){
+   const p=rows[i];ids.set(p.id,i)
+   if(!maps.has(p.map))maps.set(p.map,maps.size)
+   slots+=p.after.length
   }
-  if(!core.wayz_roads(base,n*8,matrix,n*n))throw Error('Love refused a cyclic or malformed graph')
-  // An allocation inside the kernel may have grown linear memory.
-  const d=new Int32Array(core.memory.buffer,base,n*8),e=new Uint8Array(core.memory.buffer,matrix,n*n)
+  if(slots>16777216)throw Error('Too many dependencies')
+  const base=roadTable(n*32+(n+1+slots)*4),ranges=base+n*32,edges=ranges+(n+1)*4
+  const data=new Int32Array(core.memory.buffer,base,n*8)
+  const offsets=new Uint32Array(core.memory.buffer,ranges,n+1),parents=new Uint32Array(core.memory.buffer,edges,slots)
+  let count=0
+  for(let i=0;i<n;i++){
+   const p=rows[i],k=i*8
+   data[k]=p.order;data[k+1]=maps.get(p.map)??-1
+   data[k+2]=(g.areas.has(p.in)?1:0)|(p.draft&&!p.in&&!p.after.length?2:0)
+   data[k+3]=ids.get(p.follows)??-1
+   offsets[i]=count
+   for(const dep of p.after){
+    const j=ids.get(dep)
+    if(j!==undefined)parents[count++]=j
+   }
+  }
+  offsets[n]=count
+  if(!core.wayz_sparse_roads(base,n*8,ranges,n+1,edges,count))throw Error('Love refused a cyclic or malformed graph')
+  // Core allocations can move linear memory. Never retain a view over a call.
+  const d=new Int32Array(core.memory.buffer,base,n*8),e=new Uint32Array(core.memory.buffer,edges,count)
+  const starts=new Uint32Array(core.memory.buffer,ranges,n+1),dest=new Map()
   log.roads=0
-  for(const [i,p] of rows.entries()){
+  for(let i=0;i<n;i++){
+   const p=rows[i]
    p.incoming=!!d[8*i+4];p.depth=d[8*i+6]
-   p.needs=p.after.filter(id=>ids.has(id)&&(e[i*n+ids.get(id)]&1))
-   p.roads=p.needs.filter(id=>e[i*n+ids.get(id)]&2)
+   p.needs=[];p.roads=[]
+   for(let j=starts[i];j<starts[i+1];j++){
+    const word=e[j],id=rows[word&4095].id
+    p.needs.push(id)
+    if(word&4096)p.roads.push(id)
+   }
    if(d[8*i+5]){p.sequence=true;p.roads=[p.follows]}
+   if(d[8*i+7]&&!dest.has(p.map))dest.set(p.map,p.id)
    log.roads+=p.roads.length
   }
-  for(const m of g.maps)m.end=rows.find((p,i)=>m.id===p.map&&d[8*i+7])?.id
+  for(const m of g.maps)m.end=dest.get(m.id)
   log.graphs++;log.waypoints=n
  }
  function seek(rows,t,kind=0){

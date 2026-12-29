@@ -23,3 +23,8 @@ Use the matching Love compiler and SDK. From the app directory run `lovec check 
 Run `lovec test host` and `lovec lint host` in app for the language tests and static checks. Then run `sh verify.sh` from its parent with Node, Python 3.14, lsof and an installed Agent Wayz source checkout. Set WAYZ_DIR to the checkout directory if it differs from ~/Creations/agentwayz. The shell script uses temporary synthetic drives only, including when exercising the original Wayz director for file compatibility.
 
 Optionally pass SITE as the absolute path to a prepared viewer site. This adds a browser test on a synthetic two-stop journal. Set PLAYWRIGHT_CORE and CHROME for that test.
+
+
+## On-map tracks
+
+The Routes picker can load agent lanes from the bound drive using the native host. Read `love/tools/wayz/host-testing/ROUTES.md` for endpoint limits, scope and the synthetic fixture. The real journal and agent processes stay with the installed Agent Wayz service. Actor discovery in other drives is outside this implementation.

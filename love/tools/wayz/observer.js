@@ -3,8 +3,8 @@ function observeLove(raw){
  if(typeof window==='undefined'||typeof top==='undefined'||parent===top)return raw
  const group=k=>{
   const file=source[k]?.file||''
-  if(/^draw(2)?_/.test(file)||/balloon|event_paint/.test(file))return 5
-  if(/event_controls|event_motion|event2_stops|event2_navigation/.test(file)||/tape_drag|time_wheel/.test(k))return 1
+  if(/^draw[0-9]*_/.test(file)||/balloon|event_paint/.test(file))return 5
+  if(/event3_session|event_controls|event_motion|event2_stops|event2_navigation/.test(file)||/tape_drag|time_wheel/.test(k))return 1
   if(/event_journal|event_crew|event2_delivery/.test(file))return 0
   if(/roads|schedule/.test(file))return 2
   if(/camera.blood|event2_view|event2_camera_plan/.test(file))return 4
@@ -62,7 +62,7 @@ function observeLove(raw){
    if(!raw.wayz_sample(alloc,values.length,alloc+values.byteLength,18))throw Error('Invalid profile sample')
    const r={ms,start:last,at,time:new Date().toLocaleTimeString('en-GB'),event:app.story.last,input:recent.at(-1)||(ms>=at-clock?input:''),stamp,
      operations:[...emitted],calls:Array.from(values),totals:Array.from(data.subarray(values.length)),timed,bytes:raw.memory.buffer.byteLength,
-     view:Math.round(app.last?.cam?.k*100),stops:app.last?.g.places.size||0,drivers:app.last?.people?.length||0,
+     view:Math.round(app.last?.cam?.k*100),stops:app.last?.g?.places?.size??app.last?.total??0,drivers:app.last?.people?.length||0,
      world:app.world?.id,position:Math.round(app.t),live:!!app.pinned}
    this.clear()
    return r

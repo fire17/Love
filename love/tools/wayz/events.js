@@ -344,6 +344,124 @@ const interaction=(()=>{
  const axes=new WeakMap()
  const laneIds=Object.create(null)
  'none layer drive step wait arrive block tool reply landmark chapter change request decision state plan agent'.split(' ').forEach((k,i)=>laneIds[k]=i)
+ // Commands from drive/draw3_timeline.blood. Canvas, theme colors, glyph
+ // paths, measured text and references to the actual event objects stay here.
+ const tapeAlpha=['','36','55','9d','ef','cd','89','90','b5','19']
+ let layerPath
+ function paintTape(c,data,i,count,rect,palette,line,shade,r,clusters,traces,color,Path){
+  if(!count)throw Error('Invalid Love timeline paint stream')
+  const end=i+count-1,colors=[null,palette.grid,palette.ink,palette.bg,null,palette.soft,palette.key]
+  const mark=id=>id<clusters.length?clusters[id]:traces[id-clusters.length]
+  function ink(id){
+   if(id===8)return color(r)
+   if(id>=10)return shade[r.spans[id-10].kind]
+   if(id<0){
+    const idx=-1-id,s=shade[mark(idx).e.kind]
+    return idx<clusters.length?s||color(r):s
+   }
+   return colors[id]
+  }
+  while(i<end)switch(data[i++]){
+   case 1:line(c,data[i++],data[i++],data[i++],data[i++],palette.grid);break
+   case 2:c.save();c.beginPath();c.rect(data[i++],data[i++],data[i++],data[i++]);c.clip();break
+   case 3:c.restore();break
+   case 4:{
+    const x=data[i++],y=data[i++],w=data[i++],h=data[i++],radius=data[i++],style=ink(data[i++]),alpha=data[i++]
+    rect(c,x,y,w,h,radius,alpha?style+tapeAlpha[alpha]:style);break
+   }
+   case 5:c.save();c.translate(data[i++],data[i++]);break
+   case 6:c.rotate(data[i++]);break
+   case 7:c.beginPath();c.arc(data[i++],data[i++],data[i++],0,Math.PI*2);break
+   case 8:c.fillStyle=ink(data[i++]);c.fill();break
+   case 9:c.strokeStyle=ink(data[i++]);c.lineWidth=data[i++];c.stroke();break
+   case 10:{
+    const style=ink(data[i++])
+    c.lineWidth=data[i++];c.strokeStyle=style;c.lineJoin='round'
+    c.stroke(layerPath||=new Path('M-5 -1 L0 -4 L5 -1 L0 2 Z M-5 2 L0 5 L5 2'));break
+   }
+   case 11:{
+    let title=r.spans[data[i++]].title
+    const x=data[i++],y=data[i++],width=data[i++],max=data[i++]
+    if(c.measureText(title).width>width){
+     title=title.slice(0,max)
+     while(title&&c.measureText(title+'…').width>width)title=title.slice(0,-1)
+     title+='…'
+    }
+    c.fillStyle=palette.ink;c.fillText(title,x,y);break
+   }
+   case 12:c.fillStyle=shade.landmark;c.font='bold 11px sans-serif';c.fillText('★',data[i++],data[i++]);break
+   case 13:{
+    const a=data[i++],b=data[i++],y=data[i++],h=data[i++],span=r.spans[data[i++]]
+    span.row=data[i++];r.hits.push({a,b,y,h,e:span.e,span});break
+   }
+   case 14:{
+    const a=data[i++],b=data[i++],y=data[i++],h=data[i++],{e,points}=mark(data[i++])
+    r.hits.push({a,b,y,h,e,points});break
+   }
+   case 15:c.fillRect(data[i++],data[i++],data[i++],data[i++]);break
+   case 16:c.fillStyle=ink(data[i++])+tapeAlpha[data[i++]];break
+   case 17:line(c,data[i++],data[i++],data[i++],data[i++],palette.line);break
+   case 18:{
+    const label=r[data[i++]],x=data[i++],y=data[i++]
+    c.fillStyle=palette.soft;c.textAlign=data[i++]?'center':'left';c.fillText(label,x,y);break
+   }
+   default:throw Error('Invalid timeline paint opcode '+data[i-1])
+  }
+ }
+ function paintLane(c,r,axis,v,width,w,h,ticks,gaps,bookmarks,chosen,palette,shade,color,rect,line,Path){
+  const {out,bar,clusters,traces}=lane(r,axis,v,width,w,h)
+  const n=r.spans.length,m=clusters.length,k=traces.length,head=4+4*n,at=head+4*m+2*k+ticks.length+2*gaps.length
+  // Reuse the lane projection in place. Only copy across high-water growth.
+  let size=at+5*(ticks.length+1)+36*m+14*k
+  for(let j=0;j<n;j++)if(out[6+4*j]>=0)size+=36
+  for(const g of gaps)size+=6+5*(2+Math.ceil(Math.min(w+2*h,g.end-g.x+h)/7))
+  let data=out
+  if(size>words){
+   const copy=out.slice(0,head)
+   data=workspace(size);data.set(copy)
+  }
+  for(let j=0;j<n;j++)data[7+j*4]=laneIds[r.spans[j].kind]||0
+  let i=head
+  for(const g of clusters){
+   data[i++]=g.x;data[i++]=laneIds[g.e.kind]||0;data[i++]=g.points.length
+   data[i++]=(g.points.some(e=>bookmarks.has(e.n))?1:0)|(g.points.includes(chosen)?2:0)
+  }
+  for(const g of traces){data[i++]=g.x;data[i++]=g.points.length}
+  for(const t of ticks)data[i++]=t.x
+  for(const g of gaps){data[i++]=g.x;data[i++]=g.end}
+  const flags=(bar?1:0)|(r.kind==='agent'?2:0)
+  const count=core.wayz_timeline_paint(slab,at,slab+8*at,words-at,w,h,flags,n,m,k,ticks.length)
+  paintTape(c,data,at,count,rect,palette,line,shade,r,clusters,traces,color,Path)
+ }
+ function paintOverview(c,times,axis,v,w,h,palette,rect){
+  const n=times.length,bins=Math.ceil(w/3),at=n+bins
+  const data=workspace(at+48+8*bins)
+  tapeDensity(times,axis,w,h)
+  const count=core.wayz_timeline_overview(slab+8*n,bins,slab+8*at,words-at,w,h,v.left,v.right,axis.total)
+  paintTape(c,data,at,count,rect,palette)
+ }
+
+ function paintRuler(c,w,h,gaps,ticks,small,caption,stamp,palette,line){
+  const n=gaps.length,m=ticks.length,k=small.length,at=n*7+m*2+k
+  const data=workspace(at+n*5+m*10+k*5),labels=[]
+  let i=0
+  for(const g of gaps){
+   const body=caption(g.d),short=g.d>=3600?(g.d/3600).toFixed(1)+'h':Math.floor(g.d/60)+'m'
+   const full='//  '+body
+   labels.push(full,short,'//')
+   data[i++]=g.mid;data[i++]=g.end-g.x;data[i++]=g.d
+   data[i++]=c.measureText(body).width;data[i++]=c.measureText(short).width
+   data[i++]=c.measureText(full).width;data[i++]=c.measureText('//').width
+  }
+  for(const q of ticks){
+   const val=stamp(q);labels.push(val)
+   data[i++]=q.x;data[i++]=c.measureText(val).width
+  }
+  for(const q of small)data[i++]=q.x
+  const count=core.wayz_timeline_ruler(slab,at,slab+8*at,words-at,n,m,w,h)
+  paintTape(c,data,at,count,null,palette,line,null,labels)
+ }
+
  function lane(r,axis,v,width,w,h){
   const table=axes.get(axis),spans=r.spans,points=r.points
   const off=4+spans.length*4,n=off+2*points.length,out=workspace(n)
@@ -638,6 +756,39 @@ const interaction=(()=>{
   return core.wayz_focus(slab,4+pts.length*2,mode,whole,S.view.w,S.view.h,b.x,b.y,b.w,b.h)?viewRect(out):null
  }
 
+ function playback(axis,v,t,rate,dt,loop,skip){
+  const table=axes.get(axis)
+  table.restore()
+  return core.wayz_playback(columns,table.size,table.count,table.curved,temp,1,(loop?1:0)|(skip?2:0),t,rate||0,dt,v.span,v.a,v.b)
+ }
+ function tapeResizeClock(end,previous,range,pinned){
+  return core.wayz_timeline_resize(temp,2,end,previous,range?.[0],range?.[1],range&&pinned?1:0)
+ }
+ function tapeCursor(axis,v,s,app,t){
+  const table=axes.get(axis)
+  table.restore()
+  const mask=(s.board?1:0)|(s.ended?2:0)|(app.pinned?4:0)|(app.playing?8:0)
+  return core.wayz_timeline_cursor(columns,table.size,table.count,table.curved,temp,2,mask,t,s.end,v.left,v.span)
+ }
+ function tapePanel(name,tabs,size,previous){
+  const code=!name?0:name==='review'?1:name==='events'?2:name==='saved'?3:4
+  return core.wayz_timeline_panel(code,(tabs?1:0)|(size==='normal'||size==='small'?2:0)|(previous?4:0))
+ }
+ function tapeEvents(events,solo,hidden,saved=false,bookmarks=null,kind='',query=''){
+  const out=workspace(2*events.length)
+  for(let i=0;i<events.length;i++){
+   const e=events[i]
+   out[2*i]=laneIds[e.kind]||0
+   out[2*i+1]=(e.rows.some(id=>solo?id===solo:!hidden.has(id))?1:0)|(saved&&bookmarks.has(e.n)?2:0)
+  }
+  const n=core.wayz_timeline_filter(slab,events.length*2,kind?(laneIds[kind]||0xffffffff):0,+saved),matches=[]
+  for(let i=0;i<n;i++){
+   const e=events[out[i]]
+   if(!query||[e.title,e.who,e.text,e.label,e.id].join(' ').toLocaleLowerCase().includes(query))matches.push(e)
+  }
+  return matches
+ }
+
  const routeOps=['open','','','','drive','step','wait','arrive','block']
  function routeSnapshot(r,at,count){
   const rows=r.ordered||[],n=rows.length
@@ -911,5 +1062,57 @@ const interaction=(()=>{
   return ordered
  }
 
- return {lane,progress,cardMove,cardAction,beside,questions,delivery,ingest,planning,reconnect:core.wayz_reconnect,navigate,cameraNames,cameraAction,cameraIdle,crossing,manual:core.wayz_manual,historyScale,historyRange,historyGlide,historyHit,historyInput,cameraRank,cameraNext,cameraLens,routeSnapshot,routeSample,routeReplay,routePosition,routeHit,waypointMotion,mapView,mapBounds,focus,review,stand,groupStops,boxStops,select,stopFit,stopRing,stopGesture,eligible,choice,tapeInput,tapeResize,tapeExpand,tapeDensity,frameGate,frameClock,frameDt:core.wayz_frame_dt,jumpTime,transport,viewport,narrow,tracks,under,whoUnder,moveCanvas,up:core.wayz_canvas_up,shortcut,neighbor,cell,reset,people,agent,gear,stateAt,paused,rests,row,keys,gesture,tick,record,assigned,reordered,driver,signs,scale,windowAt,advance,wheel,drag:core.wayz_tape_drag}
+ // Caller-supplied goal and browser facts enter these reducers. The returned
+ // masks authorize writes, route changes, input capture and navigation.
+ const stationMemory=core.blood_alloc(48,16)
+ new Float64Array(core.memory.buffer,stationMemory,6).fill(0)
+ function stationInput(op,flags=0,t=0,d=0){
+  return core.wayz_station_input(stationMemory,6,op,flags,t,d)
+ }
+ function stationNearest(S,x,y){
+  const distances=workspace(S.places.length)
+  let i=0
+  for(const p of S.places){
+   const point=S.at(p.id)
+   if(!point||!S.g.places.has(p.id))distances[i++]=Infinity
+   else{
+    const [a,b]=S.cam.screen(point.x,point.y,S.view)
+    distances[i++]=Math.hypot(x-a,y-b)
+   }
+  }
+  return S.places[core.wayz_station_nearest(slab,i)-1]
+ }
+ function stationCenter(S,state,point,reduced,elapsed){
+  const v=S.view,out=workspace(6)
+  const glide=core.wayz_station_center(slab,6,+reduced,elapsed,state.original.k,state.from[0],state.from[1],point.x,point.y,S.w,S.h,v.x,v.y,v.w,v.h)
+  const c=S.cam
+  c.k=out[0];c.x=out[1];c.y=out[2]
+  const style=state.dialog.style
+  style.left=out[3]+'px';style.top=out[4]+'px'
+  style.transform='translate(-50%,-50%) scale('+out[5]+')'
+  if(glide)S.gliding=true
+ }
+ function homeCamera(S,world,r){
+  const f=S.full
+  const facts=(Array.isArray(r)?1:0)|(r?.[0]===S.story.id?2:0)|(r?.[1]===S.story.t0?4:0)|
+   (r?.[2]===world?8:0)|(Array.isArray(r)&&r.slice(3,6).every(Number.isFinite)?16:0)|(f?32:0)
+  const mode=['free','street','detail'].indexOf(r?.[6])+1
+  return core.wayz_home_camera(facts,mode,Number.isFinite(r?.[3])?r[3]:0,Number.isFinite(r?.[4])?r[4]:0,
+    Number.isFinite(r?.[5])?r[5]:0,f?.x,f?.y,f?.w,f?.h)
+ }
+ function layerLayout(stack,S,p,x,y,left,right,top,bottom,viewport){
+  const out=workspace(5)
+  core.wayz_layer_layout(slab,5,0,0,x,y,left,right,top,bottom,0,viewport)
+  stack.style.width=out[0]+'px'
+  const driving=S.life(p.id).state==='driving'
+  stack.style.maxHeight=out[1]+'px'
+  const mask=core.wayz_layer_layout(slab,5,1,+driving,x,y,left,right,top,bottom,stack.offsetHeight,viewport)
+  stack.classList.toggle('wl-below',!!(mask&1))
+  stack.style.setProperty('--anchor',out[2]+'px')
+  stack.style.left=Math.round(out[3])+'px';stack.style.top=Math.round(out[4])+'px'
+  stack.classList.toggle('wl-floating',!!(mask&2))
+ }
+
+
+ return {paintLane,paintOverview,paintRuler,lane,progress,homeAction:core.wayz_home_action,homeCamera,stationInput,stationNearest,stationCenter,layerLayout,cardMove,cardAction,beside,questions,delivery,ingest,planning,reconnect:core.wayz_reconnect,navigate,cameraNames,cameraAction,cameraIdle,crossing,manual:core.wayz_manual,historyScale,historyRange,historyGlide,historyHit,historyInput,cameraRank,cameraNext,cameraLens,routeSnapshot,routeSample,routeReplay,routePosition,routeHit,playback,tapeResizeClock,tapeCursor,tapePanel,tapeEvents,waypointMotion,mapView,mapBounds,focus,review,stand,groupStops,boxStops,select,stopFit,stopRing,stopGesture,eligible,choice,tapeInput,tapeResize,tapeExpand,tapeDensity,frameGate,frameClock,frameDt:core.wayz_frame_dt,jumpTime,transport,viewport,narrow,tracks,under,whoUnder,moveCanvas,up:core.wayz_canvas_up,shortcut,neighbor,cell,reset,people,agent,gear,stateAt,paused,rests,row,keys,gesture,tick,record,assigned,reordered,driver,signs,scale,windowAt,advance,wheel,drag:core.wayz_tape_drag}
 })()

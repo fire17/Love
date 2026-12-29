@@ -34,6 +34,7 @@ pub fn Conn.new() -> Conn needs { std.sys.Clock } {
 }
 pub struct Server {
     conns: Map<i32, Conn>,
+    routes: Tracks,
 }
 /// What one socket call did: moved `n` bytes, had nothing to move now, saw the peer's clean end
 /// (a read of 0), or failed for good.
@@ -182,7 +183,7 @@ priv fn on_client(cfg: Settings, mut s: Server, mut poll: std.sys.Poller, fd: i3
     } else {
         match read_some(fd, mut c.inbox) {
             .Moved(_) => {
-                take(cfg, mut c) && flush(mut poll, fd, mut c)
+                take(cfg, mut c,mut s.routes) && flush(mut poll, fd, mut c)
             },
             .Blocked => {
                 watch(mut poll, fd, std.sys.Interest.of(.Readable))
@@ -219,7 +220,7 @@ pub fn refresh_clients(cfg: Settings, mut s: Server, mut poll: std.sys.Poller) n
 
 /// Serves on raw `listener` from `poll` until waiting fails, and returns that failure.
 pub fn run(cfg: Settings, listener: i32, mut poll: std.sys.Poller) -> std.sys.IoError needs { Cpu, std.os.Libc, std.sys.Poll, std.sys.Net, std.sys.Clock, std.sys.Fs } {
-    let s = Server { conns: Map.new() }
+    let s = Server { conns: Map.new(), routes:empty_tracks() }
     let watched = watch_token(mut poll, listener, LISTENER, std.sys.Interest.of(.Readable))
     if !watched {
         return std.sys.io(std.sys.IoKind.Invalid, "listener")

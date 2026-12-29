@@ -83,7 +83,7 @@ pub fn advance(cfg: Settings, mut c: Conn, first: bool) -> bool needs { std.os.L
         }
         let wall = std.json.encode(now)
         if first {
-            c.outbox.push_str("retry: 1000\ndata: {\"can\":[\"landmarks\",\"camera\"],\"runs\":\"love-native\"}\n\ndata: {\"ready\":true,\"clock\":")
+            c.outbox.push_str("retry: 1000\ndata: {\"can\":[\"landmarks\",\"camera\",\"routes\"],\"runs\":\"love-native\"}\n\ndata: {\"ready\":true,\"clock\":")
             c.outbox.push_str(wall)
             c.outbox.push_str("}\n\n")
         }

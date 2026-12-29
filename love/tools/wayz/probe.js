@@ -2,7 +2,7 @@
 if(typeof window.addEventListener==='function'){
  const studio='__ATLAS__'
  const publicView=()=>{
-  if(typeof app==='undefined'||!app.story?.last)return null
+  if(typeof app==='undefined'||!app.story?.last||app.story.routes)return null
   const g=app.story.graph(app.t), places=[...g.places.values()]
   const byId=new Map(places.map((p,i)=>[p.id,i]))
   const nodes=places.map(p=>[p.depth,p.roads.map(id=>byId.get(id)),app.story.arrived(p.id,app.t)?1:0])
