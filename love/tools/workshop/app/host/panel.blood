@@ -1,0 +1,99 @@
+namespace host
+
+/// An isolated form frame preserves the two running maps across edits.
+/// All values are derived server-side. There is no browser-side edit engine.
+pub fn page(mut c: Conn, html: str) -> bool {
+    header(mut c,"200 OK","text/html; charset=utf-8",html.len(),"")
+    c.outbox.push_str(html)
+    true
+}
+
+pub fn panel(cfg: Settings, mut c: Conn, success: bool) -> bool needs { std.os.Libc,std.sys.Fs } {
+    let .Some(file) = scoped_read(cfg.root,"/panel.tpl",65536) else { return missing(mut c) }
+    let template = file.to_str() catch { std.Malformed { .. } => return missing(mut c) }
+    let .Some(rows) = scoped_read(cfg.home,cfg.relative,4_194_304) else { return missing(mut c) }
+    let ids: Map<str,bool> = Map.new()
+    let choices = ""
+    let n = 0u64
+    let offset = 0u64
+    while offset < rows.len() {
+        let nl = std.bytes.find_byte(rows,offset,rows.len(),'\n')
+        if nl == rows.len() { break }
+        let row = std.json.Cursor.new(rows.view_range(offset,nl))
+        offset = nl + 1
+        n = row.u64_or("n",0) ?? n
+        let command = row.field("o") catch { std.json.Bad { .. } => continue }
+        if (command.str_or("op","") ?? "") != "place" { continue }
+        let id = command.str_or("id","") ?? ""
+        if route_id(id) && !ids.contains(id) {
+            ids.insert_str_view(id,true)
+            choices.push("<option value=\"")
+            choices.push(id)
+            choices.push("\">")
+            choices.push(id)
+            choices.push("</option>")
+        }
+    }
+    let html = template.replace("{{MAP}}",cfg.mid)
+    html = html.replace("{{KEY}}",cfg.secret)
+    html = html.replace("{{REV}}",std.json.encode(n))
+    html = html.replace("{{COUNT}}",std.json.encode(ids.len()))
+    html = html.replace("{{OPTIONS}}",choices)
+    html = html.replace("{{START}}",if n == 1 { "" } else { "hidden" })
+    html = html.replace("{{DONE}}",if success { "" } else { "hidden" })
+    html = html.replace("{{DISABLED}}",if ids.len() == 0 { "disabled" } else { "" })
+    page(mut c,html)
+}
+
+pub fn form_value(text: str) -> str {
+    let value = ""
+    std.enc.push_percent_decode_form(mut value,text) catch { std.Malformed { .. } => return "" }
+    value.trim()
+}
+
+pub fn preset() -> Vec<Draft> {
+    let json = "[{\"op\":\"place\",\"id\":\"tap\",\"title\":\"Receive input\",\"size\":1},{\"op\":\"place\",\"id\":\"route\",\"title\":\"Route a signal\",\"after\":[\"tap\"]},{\"op\":\"place\",\"id\":\"paint\",\"title\":\"Draw a frame\",\"after\":[\"route\"]},{\"op\":\"arrive\",\"id\":\"tap\",\"text\":\"Received the first event\"},{\"op\":\"drive\",\"id\":\"route\",\"text\":\"Routing the next update\"}]"
+    std.json.decode<Vec<Draft>>(json) ?? Vec.new()
+}
+
+pub fn form_post(cfg: Settings, mut c: Conn, body: str) -> bool needs { std.os.Libc,std.sys.Fs,std.sys.Clock } {
+    let pairs = std.text.split(body,"&")
+    let fields: Map<str,str> = Map.new()
+    for i in 0..pairs.len() {
+        let part = pairs[i].split_once("=") catch { std.NotFound {} => return wrong(mut c) }
+        if fields.contains(part.before) { return wrong(mut c) }
+        fields.insert_str_view(part.before,form_value(part.after))
+    }
+    let action = fields.get_str("op") ?? ""
+    let map = fields.get_str("map") ?? ""
+    let rev = std.num.parse_u64(fields.get_str("rev") ?? "") ?? 0
+    let ops: Vec<Draft> = Vec.new()
+    if action == "preset" && rev == 1 {
+        ops = preset()
+    } else {
+        let link = fields.get_str("after") ?? ""
+        let after: Option<Vec<str>> = .None
+        if link == "-" { after = .Some(Vec.new()) }
+        else if link != "" {
+            let pieces = std.text.split(link,",")
+            let refs: Vec<str> = Vec.new()
+            for i in 0..pieces.len() { refs.push(pieces[i].trim()) }
+            after = .Some(move refs)
+        }
+        ops.push(Draft { op:action.clone(),id:fields.get_str("id") ?? "",title:fields.get_str("title") ?? "",done:"",why:"",text:fields.get_str("text") ?? "",after:move after,options:Vec.new(),size:.None })
+    }
+    let edit = EditRequest { map:move map,rev:rev,requestId:"",ops:move ops }
+    let reply = Conn.new()
+    let _ = edit_batch(cfg, mut reply,edit,"")
+    let output = reply.outbox.to_str() ?? ""
+    if output.starts_with("HTTP/1.1 200") {
+        header(mut c,"303 See Other","text/plain",0,"/panel?done")
+        return true
+    }
+    let split = output.split_once("\r\n\r\n") catch { std.NotFound {} => return unavailable(mut c) }
+    let reason = field(split.after,"error")
+    let error = "<!doctype html><meta charset=utf-8><link rel=stylesheet href=/panel.css><main><p class=tag>Draft rejected</p><h2>Nothing changed.</h2><p>"
+    error.push(reason.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;"))
+    error.push("</p><a class='action' href='/panel'>Return to editor</a></main>")
+    page(mut c,error)
+}

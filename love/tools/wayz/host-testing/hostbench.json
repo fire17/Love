@@ -1,0 +1,290 @@
+{
+  "platform": "Darwin",
+  "arch": "arm64",
+  "python": "3.14.7",
+  "events": 3111,
+  "journalBytes": 859505,
+  "rounds": 8,
+  "order": "AB BA",
+  "description": "Isolated installed Python Wayz Handler vs native Love host. Identical original static files and strict journal object equality. Process lifetime includes interpreter startup, 22 static GETs and 3 SSE snapshots. No follower, writer or microphone.",
+  "rows": [
+    {
+      "viewer": "python",
+      "trial": 0,
+      "startupMs": 358.953708,
+      "assetsMs": 35.008625,
+      "streamsMs": [
+        70.907459,
+        49.019084,
+        44.538708
+      ],
+      "meanStreamMs": 54.821750333333334,
+      "endMs": 572.591791,
+      "cpuMs": 396.664,
+      "peakMiB": 70.890625
+    },
+    {
+      "viewer": "native",
+      "trial": 0,
+      "startupMs": 5.447417,
+      "assetsMs": 8.401583,
+      "streamsMs": [
+        10.974,
+        11.606167,
+        12.307417
+      ],
+      "meanStreamMs": 11.629194666666667,
+      "endMs": 55.400833,
+      "cpuMs": 11.122,
+      "peakMiB": 10.34375
+    },
+    {
+      "viewer": "native",
+      "trial": 1,
+      "startupMs": 4.64775,
+      "assetsMs": 7.643375,
+      "streamsMs": [
+        13.27,
+        15.464834,
+        16.333708
+      ],
+      "meanStreamMs": 15.022847333333333,
+      "endMs": 63.947042,
+      "cpuMs": 12.507,
+      "peakMiB": 10.3125
+    },
+    {
+      "viewer": "python",
+      "trial": 1,
+      "startupMs": 158.90825,
+      "assetsMs": 20.404917,
+      "streamsMs": [
+        63.115833,
+        64.813042,
+        59.665667
+      ],
+      "meanStreamMs": 62.531514,
+      "endMs": 372.951875,
+      "cpuMs": 301.842,
+      "peakMiB": 68.625
+    },
+    {
+      "viewer": "python",
+      "trial": 2,
+      "startupMs": 147.598292,
+      "assetsMs": 27.209833,
+      "streamsMs": [
+        84.628041,
+        98.088083,
+        82.788833
+      ],
+      "meanStreamMs": 88.50165233333333,
+      "endMs": 450.411209,
+      "cpuMs": 327.668,
+      "peakMiB": 67.296875
+    },
+    {
+      "viewer": "native",
+      "trial": 2,
+      "startupMs": 9.122042,
+      "assetsMs": 18.704709,
+      "streamsMs": [
+        24.641042,
+        24.251125,
+        28.374833
+      ],
+      "meanStreamMs": 25.755666666666666,
+      "endMs": 116.266042,
+      "cpuMs": 16.267,
+      "peakMiB": 8.0
+    },
+    {
+      "viewer": "native",
+      "trial": 3,
+      "startupMs": 10.06975,
+      "assetsMs": 16.12225,
+      "streamsMs": [
+        17.367834,
+        14.356792,
+        17.427667
+      ],
+      "meanStreamMs": 16.384097666666666,
+      "endMs": 82.245666,
+      "cpuMs": 14.665000000000001,
+      "peakMiB": 9.71875
+    },
+    {
+      "viewer": "python",
+      "trial": 3,
+      "startupMs": 240.416334,
+      "assetsMs": 49.96675,
+      "streamsMs": [
+        78.9645,
+        66.324833,
+        70.38825
+      ],
+      "meanStreamMs": 71.89252766666667,
+      "endMs": 518.571792,
+      "cpuMs": 368.124,
+      "peakMiB": 67.140625
+    },
+    {
+      "viewer": "python",
+      "trial": 4,
+      "startupMs": 339.678584,
+      "assetsMs": 57.656333,
+      "streamsMs": [
+        175.270459,
+        57.35625,
+        63.055292
+      ],
+      "meanStreamMs": 98.560667,
+      "endMs": 703.686292,
+      "cpuMs": 438.22499999999997,
+      "peakMiB": 72.8125
+    },
+    {
+      "viewer": "native",
+      "trial": 4,
+      "startupMs": 7.896667,
+      "assetsMs": 15.083792,
+      "streamsMs": [
+        21.077041,
+        18.450125,
+        24.718958
+      ],
+      "meanStreamMs": 21.41537466666667,
+      "endMs": 93.984417,
+      "cpuMs": 15.75,
+      "peakMiB": 10.1875
+    },
+    {
+      "viewer": "native",
+      "trial": 5,
+      "startupMs": 11.076625,
+      "assetsMs": 17.182917,
+      "streamsMs": [
+        20.475958,
+        24.336292,
+        17.431875
+      ],
+      "meanStreamMs": 20.748041666666666,
+      "endMs": 97.667042,
+      "cpuMs": 17.314999999999998,
+      "peakMiB": 10.203125
+    },
+    {
+      "viewer": "python",
+      "trial": 5,
+      "startupMs": 238.941417,
+      "assetsMs": 33.182541,
+      "streamsMs": [
+        92.676042,
+        87.346208,
+        93.019208
+      ],
+      "meanStreamMs": 91.01381933333333,
+      "endMs": 553.806167,
+      "cpuMs": 403.39399999999995,
+      "peakMiB": 68.90625
+    },
+    {
+      "viewer": "python",
+      "trial": 6,
+      "startupMs": 247.227958,
+      "assetsMs": 32.388625,
+      "streamsMs": [
+        89.505708,
+        66.7395,
+        83.937
+      ],
+      "meanStreamMs": 80.060736,
+      "endMs": 533.381792,
+      "cpuMs": 385.371,
+      "peakMiB": 68.015625
+    },
+    {
+      "viewer": "native",
+      "trial": 6,
+      "startupMs": 10.734584,
+      "assetsMs": 21.730209,
+      "streamsMs": [
+        25.462667,
+        24.6235,
+        25.459125
+      ],
+      "meanStreamMs": 25.181764,
+      "endMs": 119.377625,
+      "cpuMs": 19.636,
+      "peakMiB": 8.515625
+    },
+    {
+      "viewer": "native",
+      "trial": 7,
+      "startupMs": 10.798125,
+      "assetsMs": 18.9255,
+      "streamsMs": [
+        23.10275,
+        13.418916,
+        16.455375
+      ],
+      "meanStreamMs": 17.659013666666667,
+      "endMs": 90.731,
+      "cpuMs": 16.387,
+      "peakMiB": 9.515625
+    },
+    {
+      "viewer": "python",
+      "trial": 7,
+      "startupMs": 223.998167,
+      "assetsMs": 26.767917,
+      "streamsMs": [
+        84.628083,
+        77.478875,
+        80.829625
+      ],
+      "meanStreamMs": 80.978861,
+      "endMs": 504.077125,
+      "cpuMs": 381.991,
+      "peakMiB": 70.421875
+    }
+  ],
+  "summary": {
+    "startupMs": {
+      "python": 239.6788755,
+      "native": 9.595896,
+      "changePct": -95.99635304530624,
+      "wins": 8
+    },
+    "assetsMs": {
+      "python": 32.785583,
+      "native": 16.6525835,
+      "changePct": -49.20760292717687,
+      "wins": 8
+    },
+    "meanStreamMs": {
+      "python": 80.51979850000001,
+      "native": 19.203527666666666,
+      "changePct": -76.1505517594326,
+      "wins": 8
+    },
+    "endMs": {
+      "python": 525.9767919999999,
+      "native": 92.3577085,
+      "changePct": -82.44072554060521,
+      "wins": 8
+    },
+    "cpuMs": {
+      "python": 383.681,
+      "native": 16.008499999999998,
+      "changePct": -95.8276537019034,
+      "wins": 8
+    },
+    "peakMiB": {
+      "python": 68.765625,
+      "native": 9.953125,
+      "changePct": -85.52601681436037,
+      "wins": 8
+    }
+  }
+}

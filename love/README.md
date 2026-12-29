@@ -6,7 +6,7 @@ This is a working experimental fork of Blood. The first language extension intro
 
 ## Explore a live application
 
-The [Agent Wayz engine](drive/README.md) computes map projections, schedules, replay, gestures, timeline layout, drawing commands for three map styles and bounded call traces. Its [Flow model](drive/wayz.love) links requests to mock services for isolated experiments. See [Flow](flow/README.md) for generating a map from a new design.
+The [Agent Wayz engine](drive/README.md) computes map projections, schedules, replay, gestures, timeline layout, drawing commands tested in five map styles and bounded call traces. Its [Flow model](drive/wayz.love) links requests to mock services for isolated experiments. See [Flow](flow/README.md) for generating a map from a new design.
 
 ## Make a design executable
 
@@ -106,3 +106,10 @@ The worker accepts local peers of the same OS user. It holds one in-memory examp
 ## What still has to be earned
 
 The working scope is a compiler extension, a typed graph, executable examples and local reader transitions. Arbitrary native code replacement, full graph-to-source editing, durable cross-process subscriptions, distributed cutover, authenticated deployment control and comprehensive platform coverage require further work. The [measurements](measurements/README.md) include the original control, the runtime revision and the results of giving that revision to both compilers. No general performance lead is claimed.
+
+
+## Native Wayz and compiler observation
+
+The native journal and camera host is in [host](host/README.md). The [browser engine](drive/README.md) exposes 125 measured operations, including gestures, playback, history, drawing and labels. [Love Lens](tools/lens/README.md) describes automatic compiler maps, runtime instrumentation, limitations and sampling. Browser adapters and test harnesses are in [tools/wayz](tools/wayz/README.md). For a disposable editor, use the isolated [Workshop source](tools/workshop/README.md).
+
+The tool source directories omit compiled assets. The macOS development kit includes the matching compiler and standard store. Assemble the Wayz kit with the drive, lens, native host, Atlas and browser files together as described in its guide. The original client is an input to that assembly. Source packages still use the .blood extension.

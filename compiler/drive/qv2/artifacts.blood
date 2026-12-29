@@ -1525,6 +1525,11 @@ fn qv2_artifacts(
         if env.script_source is .Some(s) {
             script_source_remap_unit_sources(s, link.units.view_of(), mut sources)
         }
+        let love_manifest = if env.inv.read_only_store || blood.drive_core.env_is_one("LOVE_NO_MAP") {
+            ""
+        } else {
+            love_map(link, sources, root.name, triple)
+        }
         let sources_complete = !native
         if native {
             prefetched = Map.new()
@@ -1554,6 +1559,7 @@ fn qv2_artifacts(
                         qv2_install_dev_x64_companions(mut product, published, out, mut disk)
                     }
                 }
+                love_publish_map(out, love_manifest)
                 return .Built { text: "ok: built ${root.name} -> $out\n" }
             }
             release_objs_read_lease_early(mut img_objs_lease)
@@ -1693,6 +1699,7 @@ fn qv2_artifacts(
             .None
         }
         qv2_binary_archived(mut disk, library, built, env.identity.emitter, dir, out, env.cmd, sources, nominal_labels, move debug_labels, env.host_cache.clone(), qv2_host_cache_access(env.inv.read_only_store), cold_oracle, state, export_symbols, header, mut prof, mut phase, mut product, move backing_objs, move std_archive, env.output_mode)?
+        love_publish_map(out, love_manifest)
         return .Built { text: "ok: built ${root.name} -> $out\n" }
     }
     fail HostRefusal { text: "expected exactly one build entry" }

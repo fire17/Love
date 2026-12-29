@@ -1,0 +1,36 @@
+const {chromium}=require(process.env.PLAYWRIGHT_CORE||'playwright-core')
+const fs=require('node:fs'),assert=require('node:assert/strict')
+const {pathToFileURL}=require('node:url'),path=require('node:path')
+const dir=path.resolve(process.argv[2]),errors=[]
+;(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROME,timeout:100000,args:['--disable-background-networking']})
+ try{
+ const p=await b.newPage({viewport:{width:1180,height:830}})
+ p.on('pageerror',e=>errors.push(e.message))
+ const load=target=>p.goto(pathToFileURL(path.join(dir,target+'.love.html')).toString())
+ await load('heart')
+ assert.deepEqual(errors,[])
+ const counts=await p.evaluate(()=>data.samples.map(e=>Object.values(e.counts)[0]))
+ assert.ok(counts.length>2&&counts.at(-1)>counts[0])
+ assert.ok((await p.locator('#focus').textContent()).includes('pulse.decide'))
+ await p.locator('#focus button').first().click()
+ assert.equal(await p.locator('#focus h2').textContent(),'pulse.decide')
+ await p.locator('#focus button').first().click()
+ await p.screenshot({path:'lens-native.png'})
+ await p.locator('#playhead').fill('0')
+ assert.ok((await p.locator('#counter').textContent()).startsWith(String(counts[0])))
+ await load('maths.wasm')
+ assert.deepEqual(errors,[])
+ for(const [name,values,res] of [['times',[6,9],54],['twice',[23],46]]){
+  await p.selectOption('#fn',name)
+  for(const [i,n] of values.entries())await p.locator('#args input').nth(i).fill(String(n))
+  await p.locator('#call button').click()
+  assert.equal(await p.locator('#result').textContent(),'→ '+res)
+ }
+ await p.screenshot({path:'lens-code.png'})
+ await p.setViewportSize({width:390,height:844})
+ assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
+ assert.deepEqual(errors,[])
+ console.log('PASS native counter growth',counts,'timeline, drill-in, Wasm 6 × 9 and 2 × 23, 390px viewport')
+ }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

@@ -1,0 +1,78 @@
+/// Describe the checked reachable code, before inlining. No source text,
+/// directory names, function arguments or process environment are captured.
+namespace blood.drive;
+
+@derive(std.Json)
+priv struct LoveNode {
+    name: str
+    symbol: str
+    file: str
+    line: u32
+    host: bool
+    calls: Vec<u64>
+}
+
+@derive(std.Json)
+priv struct LoveMap {
+    format: str
+    entry: str
+    target: str
+    units: Vec<LoveNode>
+}
+
+fn love_map(link: blood.query.LinkInputs, sources: Map<blood.link.UnitId, compiler.UnitSource>, entry: str, target: str) -> str {
+    let rows: Vec<LoveNode> = []
+    let indexes = Map.new<blood.link.UnitId, u64>()
+    for row in link.units {
+        if row.name.pkg == "std" { continue }
+        if indexes.contains(row.id) { continue }
+        let sym = match row.id {
+            .Symbol { sym } => compiler.symbol_hex(sym, 64)
+            .Content { .. } => ""
+        }
+        let file: str = ""
+        let line = 0u32
+        if sources.get_view(row.id) is .Some(src) {
+            file = std.path.file_name_in(std.path.host_flavor(), src.file) ?? ""
+            line = src.line
+        }
+        indexes.insert(row.id, rows.len())
+        rows.push(LoveNode { name: format_def_display(row.name), symbol: sym, file, line, host: row.process, calls: [] })
+    }
+    let points = Map.new<blood.query.CloseNode, u64>()
+    for node in link.graph {
+        if indexes.get_cloned(node.summary.id) is .Some(index) { points.insert(node.node, index) }
+    }
+    for node in link.graph {
+        let .Some(index) = indexes.get_cloned(node.summary.id) else { continue }
+        for call in node.summary.callees {
+            let dest: blood.query.CloseNode = match call {
+                .Concrete { def } => .Member { def }
+                .Inst { req } => .Inst { memo: req.memo }
+                .Runtime { .. } => continue
+            }
+            if points.get_cloned(dest) is .Some(i) { rows[index].calls.push(i) }
+        }
+    }
+    std.json.encode<LoveMap>(LoveMap { format: "love-map/1", entry: entry.clone(), target: target.clone(), units: move rows })
+}
+
+/// Failure to publish the optional map must not invalidate a working program.
+/// Write only next to a finished binary and never replace unrelated content.
+fn love_publish_map(out: str, text: str) needs { std.sys.Fs } {
+    if text.len() == 0 { return }
+    let path = "$out.love-map.json"
+    if (try std.sys.Fs.stat(path)) is .Ok(_) {
+        let previous = std.sys.Fs.read_text(path) ?? return
+        if !previous.starts_with("{\"format\":\"love-map/1\",") || previous == text { return }
+    }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(text)) catch { _ => return }
+}
+
+/// A valid program can outlive its optional companion. Re-enter the regular
+/// artifact path when a writable build needs to restore a missing map.
+fn love_map_missing(out: str) -> bool needs { std.os.Libc, std.sys.Fs } {
+    if blood.drive_core.env_is_one("LOVE_NO_MAP") { return false }
+    if (try std.sys.Fs.stat("$out.love-map.json")) is .Ok(_) { return false }
+    true
+}

@@ -1,0 +1,31 @@
+namespace host
+
+/// Hold each directory open while descending. A replaced component cannot
+/// turn a previously checked static path into a symlink during the read.
+pub fn scoped_child(dir: std.os.DirFd, parts: Vec<str>, i: u64) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
+    if i >= parts.len() || i > 10 { fail std.os.Errno { code: std.os.EINVAL } }
+    let name = parts[i]
+    if name == "" || name == "." || name == ".." { fail std.os.Errno { code: std.os.EINVAL } }
+    if i + 1 == parts.len() {
+        let bytes: [u8] = name
+        return dir.open_at_bytes(bytes,std.os.O_RDONLY | std.os.o_nofollow() | std.os.O_NONBLOCK,0)?
+    }
+    let next = dir.open_dir_at_nofollow(name)?
+    defer std.os.DirFd.close_quiet(move next)
+    scoped_child(next,parts,i+1)?
+}
+
+pub fn scoped_open(root: str, path: str) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
+    if !valid_path(path) { fail std.os.Errno { code: std.os.EINVAL } }
+    let dir = std.os.DirFd.open_dir_nofollow(root)?
+    defer std.os.DirFd.close_quiet(move dir)
+    let parts = std.text.split(path,"/")
+    scoped_child(dir,parts,1)?
+}
+
+pub fn scoped_read(root: str, path: str, limit: u64) -> Option<std.bytes.Bytes> needs { std.os.Libc,std.sys.Fs } {
+    let fd = scoped_open(root,path) catch { std.os.Errno { .. } => return .None }
+    defer std.os.close_quiet(move fd)
+    let bytes = std.sys.Fs.read_regular_bounded_fd(fd,limit) catch { std.sys.IoError { .. } => return .None }
+    .Some(move bytes)
+}

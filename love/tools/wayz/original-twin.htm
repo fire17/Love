@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="UTF-8">
+<title>Agent Wayz × Love · Compare live</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#131826;color:#eef2fb;font:14px system-ui,sans-serif;display:flex;flex-direction:column;height:100dvh}
+header,nav,.row,.status,footer,.feed{display:flex;align-items:center;gap:10px}header{padding:13px 16px;justify-content:space-between;border-bottom:1px solid #343d4e;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:19px;letter-spacing:-.7px;white-space:nowrap}h1 span{color:#ccafff}h2{font-size:14px;letter-spacing:-.15px}
+#state{display:inline-flex;gap:7px;align-items:center;font-weight:600;color:#aed0f9}
+#state:before{content:'';display:block;width:8px;height:8px;border-radius:20px;background:currentColor}
+#state.ok{color:#83e7bd}
+a,button{color:#dae3f8;border:1px solid #394157;border-radius:8px;background:#1c2435;text-decoration:none;cursor:pointer;font:inherit;font-weight:600;font-size:13px;white-space:nowrap;padding:8px 13px}
+a:hover,button:hover{border-color:#bfbcfa;color:white}button:disabled{opacity:.48;cursor:default}a.primary{background:#c5aeff;color:#141026}button[aria-pressed=true]{background:#a0e7d7;color:#141a29}
+#views{position:relative;min-height:0;display:grid;gap:10px;flex:1;grid-template-columns:1fr 1fr;padding:0 10px}article{display:flex;flex-direction:column;min-height:0;min-width:0}.frame{position:relative;overflow:hidden;border-radius:10px;flex:1;background:#1d2438;min-height:0}
+iframe{width:100%;height:100%;display:block;border:0;transform-origin:left top}
+.status{padding:10px 4px}.tag{font:600 11px ui-monospace,monospace;letter-spacing:.2px;color:#c3ccdd;border:1px solid #444f64;padding:3px 6px;border-radius:6px}
+article+article .tag{color:#c9aeff;border-color:#7662a3}
+label,.status output,footer{font-size:12px;color:#c1cbe2;font-variant-numeric:tabular-nums}.status output{margin-left:auto;text-align:right}
+footer{padding:12px 16px;justify-content:space-between}footer #note{font-size:12px;max-width:60%}#note.error{color:#ffc9ab}
+.feed{gap:5px;flex:1;overflow:hidden;margin-left:10px}.feed span{font-size:12px;white-space:nowrap;font-weight:500}.feed i{display:inline-block;vertical-align:middle; margin:0 5px 2px;width:8px;height:8px;border-radius:50%;background:#ac90ff}
+@media(max-width:1050px){header{gap:9px;padding:10px}.status .tag,.feed{display:none}nav{gap:5px}a,button{padding:7px 10px}#note{display:none}}
+@media(max-width:800px), (max-aspect-ratio:1/1){#views{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr;gap:0}button,a{padding:6px 8px;font-size:11px}nav{flex-wrap:wrap}.status{padding:7px}footer{padding:8px}.status h2{font-size:13px}h1{font-size:17px}.row{gap:6px}footer a{display:none}.status output{font-size:11px}header{gap:7px}}
+</style>
+<header><div class="row"><h1>Agent Wayz <span>× Love</span></h1></div>
+<div id="state" role="status">Connecting</div><div class="feed"></div>
+<nav><button id="freeze" disabled>Pause both</button><button id="back" disabled>−30 s</button><button id="live" disabled>Live</button><a id="studio" href="/studio" target="_blank" rel="noopener">Studio ↗</a><a class="primary" id="atlasLink" href="/inspect" target="_blank" rel="noopener">Atlas ↗</a></nav></header>
+<main id="views"><article><div class="status"><h2>Original</h2><span class="tag">JavaScript</span><output>Connecting…</output></div><div class="frame"><iframe src="/original/" title="Original Agent Wayz"></iframe></div></article>
+<article><div class="status"><h2>Love</h2><span class="tag">Wasm + host</span><output>Connecting…</output></div><div class="frame"><iframe src="/" title="Agent Wayz with Love"></iframe></div></article>
+</main>
+<footer><div class="row"><label for="lens">Scale</label><input id="lens" type="range" min="45" max="100" value="67" step="1"><output id="pct"></output></div>
+<label class="row" title="Send mouse wheel gestures on either canvas to both maps"><input type="checkbox" id="mirror" checked> Link zoom</label><div id="note">Same journal · Mean time per drawn frame includes host code.</div><a href="/" target="_blank" rel="noopener">Love full screen ↗</a></footer>
+<script>
+const one=id=>document.getElementById(id)
+const views=[...document.querySelectorAll('iframe')],outputs=document.querySelectorAll('.status output')
+function size(){
+ const scale=one('lens').value/100
+ for(const f of views){f.style.cssText='width:'+100/scale+'%;height:'+100/scale+'%;transform:scale('+scale+')'}
+ one('pct').textContent=Math.round(scale*100)+'%'
+}
+one('lens').oninput=size;size()
+const sides=()=>views.map(f=>f.contentWindow?.frames[0]?.driveFeed)
+let pinned=true,previous=''
+function refresh(){
+ const feed=sides().map(x=>x?.read())
+ if(!feed.every(Boolean))return
+ for(const id of ['live','back','freeze'])one(id).disabled=false
+ feed.forEach(({n,mean,fps,active},i)=>outputs[i].textContent='#'+n+' · '+(fps===null?'Sampling':fps+' fps · '+mean+' ms'))
+ const [a,b]=feed,aligned=a.n===b.n&&a.map===b.map
+ one('state').className=aligned?'ok':''
+ one('state').textContent=!aligned?'Catching up':a.live!==b.live?'Mixed playback':a.live?'Live · '+a.stops+' stops':'Replay · '+a.stops+' stops'
+ if(previous!==a.active.join()){
+   previous=a.active.join()
+   document.querySelector('.feed').replaceChildren(...a.active.map(name=>{
+    const el=document.createElement('span')
+    el.append(document.createElement('i'),document.createTextNode(name))
+    return el
+   }))
+ }
+}
+function seek(seconds){
+ const both=sides(),start=Math.min(...both.map(x=>x.read().t))
+ for(const w of both)w.navigate(seconds==null?null:Math.max(0,start+seconds))
+ refresh()
+}
+one('back').onclick=()=>seek(-30)
+one('freeze').onclick=()=>seek(0)
+one('live').onclick=()=>seek(null)
+setInterval(refresh,500)
+</script>
+</html>

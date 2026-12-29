@@ -11,7 +11,9 @@ priv fn row(i: u64) -> u64 { i * 8 }
 @export("wayz_roads")
 pub fn roads(mut points: [i32], mut edges: [u8]) -> u32 {
     let n = points.len / 8
-    if n > 512 || points.len != n * 8 || edges.len != n * n { return 0 }
+    if n > 4096 || points.len != n * 8 || edges.len != n * n { return 0 }
+    let pending = Vec.filled(n, 0u64)
+    let queue = Vec.filled(n, 0u64)
     let used = Vec.filled(n, false)
     let needed = Vec.filled(n, false)
     let ends = Vec.filled(n, true)
@@ -25,22 +27,37 @@ pub fn roads(mut points: [i32], mut edges: [u8]) -> u32 {
         for j in 0..n {
             let p = i * n + j
             if edges[p] != 1 { edges[p] = 0; continue }
+            pending[i] += 1
             used[j] = true
             needed[i] = true
             if points[k + 1] == points[row(j) + 1] { ends[j] = false }
             edges[p] = 7
         }
     }
-    // Bit 4 records reachability, including implied dependencies.
-    for k in 0..n {
+    // A parent's ancestors are complete when it comes off this queue.
+    // Carry reachability (bit 4) to each child only along direct edges.
+    // A direct edge to an inherited ancestor is transitively redundant.
+    let head = 0u64
+    let tail = 0u64
+    for i in 0..n {
+        if pending[i] == 0 { queue[tail] = i; tail += 1 }
+    }
+    while head < tail {
+        let parent = queue[head]
+        head += 1
         for i in 0..n {
-            if (edges[i * n + k] & 4) == 0 { continue }
+            let base = i * n
+            if (edges[base + parent] & 1) == 0 { continue }
             for j in 0..n {
-                let p = i * n + j
-                if (edges[k * n + j] & 4) != 0 { edges[p] = edges[p] | 4 }
+                if (edges[parent * n + j] & 4) != 0 {
+                    edges[base + j] = (edges[base + j] & 1) | 4
+                }
             }
+            pending[i] -= 1
+            if pending[i] == 0 { queue[tail] = i; tail += 1 }
         }
     }
+    if tail != n { return 0 }
     for i in 0..n {
         if (edges[i * n + i] & 4) != 0 { return 0 }
         let k = row(i)
@@ -50,15 +67,6 @@ pub fn roads(mut points: [i32], mut edges: [u8]) -> u32 {
                 if points[h + 1] == points[k + 1] && (points[h + 2] & 1) != 0 {
                     points[k + 4] = 1
                     ends[i] = false
-                    break
-                }
-            }
-        }
-        for j in 0..n {
-            if (edges[i * n + j] & 1) == 0 { continue }
-            for via in 0..n {
-                if (edges[i * n + via] & 1) != 0 && (edges[via * n + j] & 4) != 0 {
-                    edges[i * n + j] = 5
                     break
                 }
             }
@@ -74,28 +82,30 @@ pub fn roads(mut points: [i32], mut edges: [u8]) -> u32 {
             points[k + 5] = 1
         }
     }
-    for i in 0..edges.len { edges[i] = edges[i] & 3 }
-    let count: u64 = 0
-    for round in 0..n {
-        let before = count
-        for i in 0..n {
-            let key = row(i) + 6
-            if points[key] >= 0 { continue }
-            let depth: i32 = 0
-            for j in 0..n {
-                if edges[i * n + j] == 0 { continue }
-                let parent = points[row(j) + 6]
-                if parent < 0 { depth = -1; break }
-                if depth <= parent { depth = parent + 1 }
-            }
-            if depth >= 0 {
-                points[key] = depth
-                count += 1
-            }
+    head = 0
+    tail = 0
+    for i in 0..n {
+        points[row(i) + 6] = 0
+        for j in 0..n {
+            let k = i * n + j
+            edges[k] = edges[k] & 3
+            if edges[k] != 0 { pending[i] += 1 }
         }
-        if count == n { break }
-        if count == before { return 0 }
+        if pending[i] == 0 { queue[tail] = i; tail += 1 }
     }
+    while head < tail {
+        let parent = queue[head]
+        head += 1
+        let depth = points[row(parent) + 6] + 1
+        for i in 0..n {
+            if edges[i * n + parent] == 0 { continue }
+            let k = row(i) + 6
+            if points[k] < depth { points[k] = depth }
+            pending[i] -= 1
+            if pending[i] == 0 { queue[tail] = i; tail += 1 }
+        }
+    }
+    if tail != n { return 0 }
     for i in 0..n {
         if !ends[i] { continue }
         let k = row(i)

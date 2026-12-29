@@ -462,6 +462,7 @@ fn build_product_hit(mut product: BuildProduct, mut disk: blood.drive_core.Disk,
     let key = product.key ?? return .None
     let .Build { out, kind, .. } = inv.cmd else { return .None }
     if !build_product_kind_ok(kind) { return .None }
+    if disk.is_system() && love_map_missing(out) { return .None }
     let root_key = checkout_dir_key(disk, root) ?? root
     product.root = root_key.clone()
     let dir = "${inv.db}/k2-objects"

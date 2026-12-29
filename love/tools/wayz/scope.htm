@@ -1,0 +1,89 @@
+<style>
+#views{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) clamp(320px,24vw,430px);grid-template-rows:minmax(0,1fr);gap:9px}
+#scope{min-height:0;overflow:auto;margin:10px 0 0;background:#101321;border:1px solid #333b55;border-radius:13px;font-size:13px;scrollbar-width:thin;scrollbar-color:#45536d transparent}
+#scope h2{font-size:16px;letter-spacing:-.35px}#scope .cap{font:600 10px ui-monospace,monospace;letter-spacing:1.2px;color:#95a2bc;text-transform:uppercase}
+#scope>div{padding:14px}#scope>div+div{border-top:1px solid #30364a}
+#scope .row{justify-content:space-between}#scope button{padding:6px 8px;font-size:12px;color:#d9e1f7;border-radius:7px;font-weight:550}
+#scope small{font-size:11px;color:#98a6bf;line-height:1.5}
+#scope #pause{color:#94edcd;border-color:#366657;background:#183530}
+#scope.frozen #pause{color:#f7e0ae;border-color:#735b33;background:#3d321f}
+#scope .reading{font:600 22px system-ui;letter-spacing:-.9px;color:#f3f6fd;font-variant-numeric:tabular-nums;display:block}
+#scope .trace{padding:12px;border-radius:9px;background:#1a2032;border:1px solid #333d57;display:grid;gap:6px}
+#scope .trace strong{font:600 14px system-ui;color:#fff}
+#scope #traceInfo{font-size:12px;color:#bfc9e2;line-height:1.5;overflow-wrap:anywhere;max-height:52px;overflow:auto}
+#scope .tiny{padding:3px;background:none;border:none;font-size:16px}
+#scope .chart{width:100%;aspect-ratio:5/1;position:relative;margin:6px 0 10px;border-radius:5px;overflow:hidden;background:#151a2a}
+#scope .chart canvas{width:100%;height:100%;display:block}
+#scope #scrub{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:crosshair}
+#scope .chart:focus-within{outline:2px solid #b7a6fd}
+#scope #modules{position:relative;display:grid;gap:4px;margin:9px 0}
+#scope .module{display:grid;grid-template-columns:12px minmax(0,1fr) auto 10px;align-items:center;position:relative;gap:9px;background:#191f31;border:1px solid #272e42;text-align:left;padding:9px 9px;isolation:isolate;overflow:hidden}
+#scope .module .weight{position:absolute;left:0;bottom:0;height:100%;background:var(--co);opacity:.075;z-index:-1}
+#scope .module em{font-size:11px;font-family:ui-monospace,monospace;font-style:normal;color:var(--co)}
+#scope .module.chosen{border-color:var(--co)}
+#scope .bulb{background:var(--co);border-radius:50%;width:9px;height:9px;box-shadow:0 0 11px color-mix(in srgb,var(--co) 45%,transparent)}
+#scope .quiet .bulb{background:transparent;border:1px solid #5f6b80;box-shadow:none}#scope .module.quiet em,#scope .quiet b{color:#98a6bf}
+#scope .funcs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+#scope .funcs button{font-family:ui-monospace,monospace;font-size:11px;padding:5px 8px}
+#scope .funcs .on{color:#e0ccff;background:#372957;border-color:#8066aa}
+#scope pre{border-radius:7px;background:#0a0e17;border:1px solid #373d4f;font:11px/1.6 ui-monospace,monospace;color:#c3cfe5;padding:10px;max-height:280px;overflow:auto;tab-size:2;margin:8px 0}
+#scope .tick{font-size:11px;font-family:ui-monospace,monospace;color:#afbed7}
+#scope label{cursor:pointer;display:flex;align-items:center;gap:5px}
+#scope input{accent-color:#beabff}
+#scope .heart{color:#daabfd;font-size:20px;margin-right:6px}
+#scope .stat{display:flex;align-items:center;justify-content:space-between;gap:7px;margin-top:8px}
+#scope .stat>div{white-space:nowrap}#scope #file{overflow-wrap:anywhere;color:#b2bed7}
+#scope .head{margin-bottom:13px}
+#scope summary{cursor:pointer;color:#a5dacf;padding:5px 0}
+#scope .stat small{font-size:10px}
+@media(max-width:1279px){
+#views{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,1fr) clamp(255px,35vh,345px)}
+#scope{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr 1fr;margin:0}
+#scope>div+div{border-top:0;border-left:1px solid #30364a}
+#scope .module{padding:6px}#scope>div{padding:11px;min-width:0}#scope .head{margin-bottom:6px}
+#scope .reading{font-size:19px}#scope .trace{padding:7px}#scope .chart{aspect-ratio:5.5/1}
+}
+@media(max-width:805px){
+#scope{display:grid;grid-template-columns:1fr 1fr}#scope>div:last-child{grid-column:1/-1;border-left:none;border-top:1px solid #30364a}
+#scope .stat,.row{gap:4px}#scope .reading{font-size:17px}
+}
+@media(max-width:590px){
+#views{grid-template-columns:minmax(0,1fr);grid-template-rows:1fr 1fr 32%;gap:3px}
+#scope{display:block}#scope>div{padding:12px}#scope>div+div{border-top:1px solid #30364a;border-left:none}
+#scope .reading{font-size:22px}#scope .chart{aspect-ratio:7/1}.status{padding:4px}
+#scope .trace{padding:9px}header{padding:7px 10px}footer{padding:4px 10px}
+}
+
+#scope #record.on{color:#ffe09e;border-color:#ae8048;background:#383020}
+#scope #trail{max-height:162px;overflow:auto;display:flex;gap:4px;flex-wrap:wrap}
+#scope #trail:empty{display:none}
+#scope #trail button{font:11px ui-monospace,monospace;border-left:3px solid var(--co);text-align:left}
+#scope #explore{width:100%;margin:10px 0;background:#292441;color:#d4c9ff}
+#scope #traceNote:empty{display:none}
+#tree-body{display:grid;gap:6px;font:12px/1.5 system-ui;overflow-wrap:anywhere}#tree-body div{display:flex;gap:4px;flex-wrap:wrap}#tree-body button{font:11px/1.5 ui-monospace,monospace;white-space:normal;padding:5px 7px;max-width:100%}#tree-body pre{white-space:pre-wrap;max-height:215px;overflow:auto;color:#b1ecdc;font-size:11px}#call-tree summary{cursor:pointer;font-size:13px;font-weight:600;padding-bottom:6px}
+</style>
+<aside id="scope" aria-label="Inside the running Love engine">
+<div>
+<div class="row head"><h2><span class="heart">♡</span>Inside Love</h2><button id="pause" disabled>Hold</button></div>
+<div class="row"><span class="cap" id="windowLabel">Waiting for Love</span><span class="tick" id="seq">—</span></div>
+<div class="stat">
+<div><b id="invokes" class="reading">—</b><small>Wasm calls</small></div>
+<div><b id="heap" class="reading">—</b><small>Wasm MiB¹</small></div>
+<div><b id="active" class="reading">—</b><small>Active groups</small></div>
+</div>
+<div class="chart"><canvas id="history" width="800" height="155" aria-hidden="true"></canvas><input id="scrub" type="range" aria-label="Inspect a past sample" min="0" max="1"></div>
+<div class="row"><small id="span">Click the chart to inspect</small><span id="when" class="tick"></span></div>
+</div>
+<div>
+<div class="row"><span class="cap">Engine activity</span><label><input type="checkbox" id="precise"> Time calls</label></div>
+<div id="modules"></div>
+<small id="units">Calls per sample. Click any stage.</small>
+</div>
+<div>
+<div class="trace"><div class="row"><button id="record" disabled>Trace next input</button><span id="where" class="tick">—</span></div><strong id="action">Waiting for an event</strong><div id="traceInfo"></div><small id="traceNote"></small><div id="trail"></div></div>
+<div class="row" style="margin-top:12px"><strong id="fn">Drawing</strong><small id="calls"></small></div>
+<div class="funcs" id="functions"></div>
+<details id="snippet"><summary>View Love source</summary><span class="tick" id="file"></span><pre id="code" dir="ltr"></pre></details>
+<details id="call-tree" hidden><summary>Compiler call graph</summary><small>Static links before inlining</small><div id="tree-body"></div></details><button id="explore" disabled>Open in architecture ↗</button><details id="host"><summary>Host resources</summary><div class="trace"><span id="cpu">Collecting samples…</span><span id="peak"></span><small>Viewer server process only. CPU is a share of one core. Peak resident memory is since launch.</small><span id="p95"></span><small>95th percentile of the latest 120 drawn frames. Includes the browser host code, excludes compositor output.</small></div></details><small>¹ Linear memory capacity. Browser paint and DOM work stay outside the Wasm call timer.</small>
+</div>
+</aside>

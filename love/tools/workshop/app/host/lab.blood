@@ -1,0 +1,122 @@
+namespace host
+
+/// A deliberately narrow journal vocabulary. Unknown operations never
+/// become stored JSON, and no permission or agent-control event is accepted.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Draft {
+    pub op: str,
+    pub id: str,
+    @std.Json(omit_empty:true) pub title: str,
+    @std.Json(omit_empty:true) pub done: str,
+    @std.Json(omit_empty:true) pub why: str,
+    @std.Json(omit_empty:true) pub text: str,
+    @std.Json(omit_empty:true) pub after: Option<Vec<str>>,
+    @std.Json(omit_empty:true) pub options: Vec<str>,
+    @std.Json(omit_empty:true) pub size: Option<u64>,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct EditRequest {
+    pub map: str,
+    pub rev: u64,
+    pub ops: Vec<Draft>,
+    @std.Json(omit_empty:true) pub requestId: str,
+}
+
+pub struct Revision {
+    last: u64 = 0,
+    edges: Map<str,Vec<str>>,
+    open: Map<str,str>,
+    states: Map<str,str>,
+}
+
+pub fn new_revision() -> Revision {
+    Revision { edges:Map.new(), open:Map.new(), states:Map.new() }
+}
+
+pub fn route_id(id: str) -> bool {
+    if id == "" || id.len() > 40 || id == "__proto__" || id == "constructor" || id == "prototype" { return false }
+    for i in 0..id.len() {
+        let b = id.byte(i)
+        if b >= 65 && b <= 90 || b >= 97 && b <= 122 || b >= 48 && b <= 57 || b == '_' { continue }
+        if i == 0 || b != '-' && b != '.' { return false }
+    }
+    true
+}
+
+/// Explore each dependency at most once. An edited edge into the
+/// destination or any of its descendants would close a directed cycle.
+pub fn dependencies_ok(plan: Revision, id: str, links: Vec<str>) -> bool {
+    if links.len() > 64 { return false }
+    let seen: Map<str,bool> = Map.new()
+    let queue: Vec<str> = Vec.new()
+    for i in 0..links.len() {
+        let parent = links[i]
+        if parent == id || !plan.edges.contains(parent) || seen.contains(parent) { return false }
+        seen.insert_str_view(parent,true)
+        queue.push(parent.clone())
+    }
+    let at = 0u64
+    while at < queue.len() {
+        let key = queue[at].clone()
+        let parents = plan.edges.get_str(key) catch { std.NotFound {} => return false }
+        for i in 0..parents.len() {
+            let parent = parents[i]
+            if parent == id { return false }
+            if !seen.contains(parent) {
+                seen.insert_str_view(parent,true)
+                queue.push(parent.clone())
+            }
+        }
+        at += 1
+    }
+    true
+}
+
+pub fn text_ok(value: str, limit: u64) -> bool {
+    value.len() > 0 && value.len() <= limit && value.trim() != "" && !value.contains("\r") && !value.contains("\n") && !value.contains("\0")
+}
+
+pub fn evolve(mut plan: Revision, draft: Draft, verify: bool) -> str {
+    let id = draft.id.clone()
+    let op = draft.op.clone()
+    if !route_id(id) { return "Choose a short waypoint identifier." }
+    let creating = op == "place"
+    if creating && (plan.edges.len() >= 512 || plan.edges.contains(id)) { return "Choose a new waypoint identifier." }
+    if !creating && !plan.edges.contains(id) { return "Choose an existing waypoint." }
+    if creating || op == "change" {
+        if draft.text != "" || draft.options.len() != 0 { return "Use a note for free text." }
+        if (creating || draft.title != "") && !text_ok(draft.title,90) { return "A waypoint needs a name, up to 90 UTF-8 bytes." }
+        if draft.done.len() > 500 || draft.why.len() > 400 { return "Description too long." }
+        if !creating && draft.title == "" && draft.done == "" && draft.why == "" && draft.after is .None && draft.size is .None { return "Change at least one field." }
+        if draft.size is .Some(scale) && (scale < 1 || scale > 5) { return "Choose a size between 1 and 5." }
+        if draft.after is .Some(links) {
+            if verify && !dependencies_ok(plan,id,links) { return "Dependencies must exist, be unique and form no cycle." }
+            plan.edges.insert_str_view(id,links.clone())
+        } else if creating { plan.edges.insert_str_view(id,Vec.new()) }
+        if creating { plan.states.insert_str_view(id,"open") }
+        return ""
+    }
+    if draft.title != "" || draft.done != "" || draft.why != "" || draft.after is .Some(_) || draft.size is .Some(_) { return "Use change for waypoint details." }
+    if op != "ask" && draft.options.len() != 0 { return "Only questions may include choices." }
+    if draft.text.len() > 2000 || (op != "drive" && op != "back" && !text_ok(draft.text,2000)) { return "Supply a short description." }
+    if op == "drive" || op == "step" || op == "arrive" || op == "wait" || op == "block" || op == "back" {
+        plan.states.insert_str_view(id,op.clone())
+    } else if op == "ask" {
+        if plan.open.contains(id) { return "Answer the previous question first." }
+        if draft.options.len() < 2 || draft.options.len() > 4 { return "A question needs two to four choices." }
+        for i in 0..draft.options.len() {
+            if !text_ok(draft.options[i],90) { return "Use short choices." }
+            for j in 0..i { if draft.options[i] == draft.options[j] { return "Every choice must be different." } }
+        }
+        plan.open.insert_str_view(id,draft.text.clone())
+    } else if op == "answer" {
+        if !plan.open.contains(id) { return "No question is open." }
+        let _ = plan.open.remove(id.clone())
+    } else if op == "upgrade" {
+        if (plan.states.get_str(id) ?? "") != "arrive" { return "Reach this waypoint before improving it." }
+    } else if op != "note" { return "Unsupported operation in this workshop." }
+    ""
+}

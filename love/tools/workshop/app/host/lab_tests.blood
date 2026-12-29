@@ -1,0 +1,44 @@
+namespace host
+
+test "A route rejects a dependency on a downstream waypoint" {
+    let plan = new_revision()
+    let ops = preset()
+    assert ops.len() == 5
+    for i in 0..ops.len() { assert evolve(mut plan,ops[i],true) == "" }
+    assert plan.edges.len() == 3
+    let initial = ops[0].clone()
+    initial.op = "change"
+    let refs: Vec<str> = Vec.new()
+    refs.push("paint")
+    initial.after = .Some(move refs)
+    assert evolve(mut plan,initial,true).contains("cycle")
+    let allowed: Vec<str> = Vec.new()
+    allowed.push("tap")
+    assert dependencies_ok(plan,"paint",allowed)
+}
+
+test "Link and input names cannot submit paths or markup" {
+    assert route_id("test.work-item")
+    assert !route_id("constructor")
+    assert !route_id(".")
+    assert !route_id("a/b")
+    assert !route_id("a\"b")
+    assert !route_id("a<b")
+    assert !route_id("a&b")
+}
+
+test "Unicode survives submitting a form" {
+    assert form_value("run+%26+draw") == "run & draw"
+    assert form_value("%D7%90") == "א"
+}
+
+test "Action schema excludes unknown fields and permission events" {
+    let ops = preset()
+    let fields = std.json.decode<Draft>("{\"op\":\"place\",\"id\":\"start\",\"permission\":true}") ?? ops[3].clone()
+    assert fields.op == "arrive"
+    let plan = new_revision()
+    assert evolve(mut plan,ops[0],true) == ""
+    let invalid = ops[3].clone()
+    invalid.op = "gear"
+    assert evolve(mut plan,invalid,true).contains("Unsupported")
+}

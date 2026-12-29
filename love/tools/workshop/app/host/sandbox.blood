@@ -1,0 +1,36 @@
+namespace host
+
+/// This executable never accepts a drive ID or a drive directory. Every
+/// launch creates a new private fixture below ./sandbox. An existing folder
+/// is an error, even if its name happens to match the random candidate.
+pub fn fresh_file(folder: std.os.DirFd, name: str, content: str) -> bool needs { std.os.Libc, std.sys.Fs } {
+    let rel: [u8] = name
+    let fd = folder.open_at_bytes(rel,std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.o_nofollow(),384) catch { std.os.Errno { .. } => return false }
+    defer std.os.close_quiet(move fd)
+    let bytes: [u8] = content
+    std.sys.Fs.write_all(fd,bytes) catch { std.sys.IoError { .. } => return false }
+    std.sys.Fs.sync(fd,.Ordered) catch { std.sys.IoError { .. } => return false }
+    true
+}
+
+pub fn provision(mid: str) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Clock } {
+    let base = std.os.DirFd.open_dir_nofollow("./sandbox") catch { std.os.Errno { .. } => return false }
+    defer std.os.DirFd.close_quiet(move base)
+    let leaf: [u8] = mid
+    base.mkdir_at_bytes(leaf,448) catch { std.os.Errno { .. } => return false }
+    let root = base.open_dir_at_nofollow(mid) catch { std.os.Errno { .. } => return false }
+    defer std.os.DirFd.close_quiet(move root)
+    root.mkdir_at_bytes("maps",448) catch { std.os.Errno { .. } => return false }
+    let maps = root.open_dir_at_nofollow("maps") catch { std.os.Errno { .. } => return false }
+    defer std.os.DirFd.close_quiet(move maps)
+    let file = mid.clone()
+    file.push(".jsonl")
+    let info = "{\"mid\":\""
+    info.push(mid)
+    info.push("\",\"name\":\"Fixture\",\"runtime\":\"manual\",\"sandbox\":true}")
+    if !fresh_file(root,"follow.json",info) { return false }
+    let record = "{\"n\":1,\"t\":"
+    record.push(std.json.encode(std.sys.Clock.wall().ns.to_f64() / 1_000_000_000.0))
+    record.push(",\"by\":\"Fixture\",\"o\":{\"op\":\"map\",\"title\":\"Wayz workshop\",\"goal\":\"Test an editable route inside a private fixture.\"}}\n")
+    fresh_file(maps,file,record)
+}

@@ -1,0 +1,176 @@
+namespace host
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct AnswerRequest {
+    pub map: str,
+    pub rev: u64,
+    pub id: str,
+    pub text: str,
+    pub asked: str,
+    @std.Json(omit_empty:true) pub requestId: str,
+}
+
+pub fn invalid_edit(mut c: Conn, message: str) -> bool {
+    let body = "{\"error\":"
+    body.push(std.json.encode(message))
+    body.push("}")
+    json_reply(mut c,"400 Bad Request",body)
+}
+
+pub fn stale_edit(mut c: Conn) -> bool {
+    json_reply(mut c,"409 Conflict","{\"error\":\"Refresh the workshop. This draft no longer matches its base.\"}")
+}
+
+pub fn edit_result(mut c: Conn, rev: u64, n: u64, retry: bool) -> bool {
+    let body = "{\"rev\":"
+    body.push(std.json.encode(rev))
+    body.push(",\"events\":")
+    body.push(std.json.encode(n))
+    body.push(",\"replayed\":")
+    body.push(std.json.encode(retry))
+    body.push(",\"told\":[]}")
+    json_reply(mut c,"200 OK",body)
+}
+
+pub fn read_lab(cfg: Settings, mut c: Conn) -> bool needs { std.os.Libc,std.sys.Fs } {
+    let .Some(data) = scoped_read(cfg.home,cfg.relative,4_194_304) else { return unavailable(mut c) }
+    let n = data.len()
+    if n <= 2 || data.byte(n-1) != 10 { return stale_edit(mut c) }
+    let i = n - 1
+    while i > 0 && data.byte(i-1) != 10 { i -= 1 }
+    let revision = std.json.Cursor.new(data.view_range(i,n-1)).u64_or("n",0) ?? 0
+    let text = "{\"fixture\":true,\"rev\":"
+    text.push(std.json.encode(revision))
+    text.push(",\"map\":")
+    text.push(std.json.encode(cfg.mid))
+    text.push("}")
+    json_reply(mut c,"200 OK",text)
+}
+
+/// Commit one complete replacement of an isolated, bounded workshop journal.
+/// A failed validation never calls this function. The directory sync follows
+/// the atomic rename. A retry of the same request ID will not duplicate events.
+pub fn commit_lab(maps: std.os.DirFd, mid: str, bytes: std.bytes.Bytes) -> bool needs { std.os.Libc,std.sys.Fs,std.sys.Clock } {
+    let file = mid.clone()
+    file.push(".jsonl")
+    let stage = ".batch-"
+    stage.push(std.json.encode(std.sys.Clock.now()))
+    let temp: [u8] = stage
+    let dest: [u8] = file
+    let fd = maps.open_at_bytes(temp,std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.o_nofollow(),384) catch { std.os.Errno { .. } => return false }
+    defer std.os.close_quiet(move fd)
+    try {
+        std.sys.Fs.write_all(fd,bytes.view_range(0,bytes.len()))?
+        std.sys.Fs.sync(fd,.Ordered)?
+        maps.rename_at_bytes(temp,maps,dest)?
+        maps.sync()?
+        true
+    } catch {
+        std.sys.IoError { .. } | std.os.Errno { .. } => {
+            maps.unlink_at(stage,0) ?? ()
+            false
+        }
+    }
+}
+
+pub fn edit_batch(cfg: Settings, mut c: Conn, request: EditRequest, asked: str) -> bool needs { std.os.Libc,std.sys.Fs,std.sys.Clock } {
+    if request.map != cfg.mid || field(binding(cfg.home),"mid") != cfg.mid { return wrong(mut c) }
+    if request.ops.len() == 0 || request.ops.len() > 48 { return invalid_edit(mut c,"Use a batch of 1 to 48 operations.") }
+    if request.requestId != "" && !route_id(request.requestId) { return invalid_edit(mut c,"Invalid request ID.") }
+    let root = std.os.DirFd.open_dir_nofollow(cfg.home) catch { std.os.Errno { .. } => return unavailable(mut c) }
+    defer std.os.DirFd.close_quiet(move root)
+    let maps = root.open_dir_at_nofollow("maps") catch { std.os.Errno { .. } => return unavailable(mut c) }
+    defer std.os.DirFd.close_quiet(move maps)
+    let basename = "."
+    basename.push(cfg.mid)
+    basename.push(".lock")
+    let lock_name: [u8] = basename
+    let lock = maps.open_at_bytes(lock_name,std.os.O_WRONLY | std.os.O_CREAT | std.os.O_NONBLOCK | std.os.o_nofollow(),384) catch { std.os.Errno { .. } => return unavailable(mut c) }
+    defer std.os.close_quiet(move lock)
+    let lockstat = std.sys.Fs.stat_fd(lock) catch { std.sys.IoError { .. } => return unavailable(mut c) }
+    if !(lockstat.kind is .File) || lockstat.nlink != 1 { return unavailable(mut c) }
+    std.sys.Fs.lock(lock,.ExclusiveNonBlocking) catch { std.sys.IoError { .. } => return stale_edit(mut c) }
+    let filename = cfg.mid.clone()
+    filename.push(".jsonl")
+    let leaf: [u8] = filename
+    let fd = maps.open_at_bytes(leaf,std.os.O_RDONLY | std.os.O_NONBLOCK | std.os.o_nofollow(),0) catch { std.os.Errno { .. } => return unavailable(mut c) }
+    defer std.os.close_quiet(move fd)
+    let st = fd.fstat() catch { std.os.Errno { .. } => return unavailable(mut c) }
+    if std.os.current_euid() != .Some(std.sys.stat_uid(st)) || std.sys.stat_nlink(st) != 1 { return unavailable(mut c) }
+    let bytes = std.sys.Fs.read_regular_bounded_fd(fd,4_194_304) catch { std.sys.IoError { .. } => return unavailable(mut c) }
+    let fingerprint = std.json.encode(request)
+    fingerprint.push(std.json.encode(asked))
+    let raw: [u8] = fingerprint
+    let hash = std.enc.hex_32(std.crypto.sha256(raw))
+    let plan = new_revision()
+    let prior = 0u64
+    let offset = 0u64
+    while offset < bytes.len() {
+        let nl = std.bytes.find_byte(bytes,offset,bytes.len(),'\n')
+        if nl == bytes.len() { return stale_edit(mut c) }
+        let row = std.json.Cursor.new(bytes.view_range(offset,nl))
+        offset = nl + 1
+        let seq = row.u64_or("n",0) ?? 0
+        if seq != plan.last + 1 { return stale_edit(mut c) }
+        plan.last = seq
+        let op = row.field("o") catch { std.json.Bad { .. } => return stale_edit(mut c) }
+        if seq == 1 {
+            if (op.str_or("op","") ?? "") != "map" { return stale_edit(mut c) }
+            continue
+        }
+        if request.requestId != "" && (row.str_or("request_id","") ?? "") == request.requestId {
+            if (row.str_or("batch","") ?? "") != hash { return stale_edit(mut c) }
+            prior = seq
+        }
+        let stored = op.decode<Draft>() catch { std.json.Bad { .. } => return stale_edit(mut c) }
+        if evolve(mut plan,stored,false) != "" { return stale_edit(mut c) }
+    }
+    if prior > 0 { return edit_result(mut c,prior,0,true) }
+    if plan.last == 0 || request.rev != plan.last { return stale_edit(mut c) }
+    for i in 0..request.ops.len() {
+        let command = request.ops[i]
+        if command.op == "answer" {
+            if asked == "" || (plan.open.get_str(command.id) ?? "") != asked { return stale_edit(mut c) }
+        }
+        let error = evolve(mut plan,command,true)
+        if error != "" { return invalid_edit(mut c,error) }
+    }
+    let t = std.sys.Clock.wall().ns.to_f64() / 1_000_000_000.0
+    for i in 0..request.ops.len() {
+        plan.last += 1
+        bytes.push_str("{\"n\":")
+        bytes.push_u64(plan.last)
+        bytes.push_str(",\"t\":")
+        bytes.push_str(std.json.encode(t))
+        bytes.push_str(",\"by\":")
+        bytes.push_str(if asked == "" { "\"Fixture\"" } else { "\"you\"" })
+        if request.requestId != "" {
+            bytes.push_str(",\"request_id\":")
+            bytes.push_str(std.json.encode(request.requestId))
+            bytes.push_str(",\"batch\":")
+            bytes.push_str(std.json.encode(hash))
+        }
+        bytes.push_str(",\"o\":")
+        bytes.push_str(std.json.encode(request.ops[i]))
+        bytes.push_str("}\n")
+    }
+    if bytes.len() > 4_194_304 { return invalid_edit(mut c,"Start a fresh workshop to continue.") }
+    if !commit_lab(maps,cfg.mid,bytes) { return unavailable(mut c) }
+    edit_result(mut c,plan.last,request.ops.len(),false)
+}
+
+pub fn lab_request(cfg: Settings, mut c: Conn, path: str, body: str) -> bool needs { std.os.Libc,std.sys.Fs,std.sys.Clock } {
+    if path == "/put" || path == "/original/put" {
+        let request = std.json.decode<EditRequest>(body) catch { std.json.Bad { .. } => return invalid_edit(mut c,"Check operation fields and the revision.") }
+        return edit_batch(cfg,mut c,request,"")
+    }
+    if path == "/answer_question" || path == "/original/answer_question" {
+        let req = std.json.decode<AnswerRequest>(body) catch { std.json.Bad { .. } => return invalid_edit(mut c,"Choose an open question and its revision.") }
+        let ops: Vec<Draft> = Vec.new()
+        ops.push(Draft { op:"answer",id:req.id.clone(),title:"",done:"",why:"",text:req.text.clone(),after:.None,options:Vec.new(),size:.None })
+        let update = EditRequest { map:req.map.clone(),rev:req.rev,requestId:req.requestId.clone(),ops:move ops }
+        return edit_batch(cfg,mut c,update,req.asked)
+    }
+    wrong(mut c)
+}

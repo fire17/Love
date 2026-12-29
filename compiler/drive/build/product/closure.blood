@@ -655,6 +655,7 @@ priv fn build_product_second_chance(mut product: BuildProduct, mut cs: blood.que
     let _ = product.key ?? return .Miss
     let .Build { out, kind, .. } = inv.cmd else { return .Miss }
     if !build_product_kind_ok(kind) { return .Miss }
+    if disk.is_system() && love_map_missing(out) { return .Miss }
     let (base_slot, base) = build_product_base(disk, inv, root_dir, lib, identity, request) ?? return .Miss
     if base_slot != slot { return build_product_sc_miss("slot") }
     if !cs.complete_selection() { return build_product_sc_miss("fence") }
