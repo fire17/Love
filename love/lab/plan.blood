@@ -49,7 +49,12 @@ priv fn visible(move values: Vec<Option<str>>) -> str {
 @derive(Copy, Eq)
 pub enum Invalid { Shape, Limit, Reference }
 
-pub fn simulate(p: Plan) -> Report fails { Invalid, love.Error } {
+priv struct Compiled {
+    priv graph: love.Graph<str>
+    priv mocks: Vec<str>
+}
+
+priv fn compile_plan(p: Plan) -> Compiled fails { Invalid, love.Error } {
     if p.parts.is_empty() || p.parts.len() > 128 { fail .Limit }
     let keys: Set<str> = Set.new()
     for part in p.parts {
@@ -79,11 +84,30 @@ pub fn simulate(p: Plan) -> Report fails { Invalid, love.Error } {
                 if part.inputs.len() != 2 { fail .Shape }
                 g.derive(part.path, part.inputs, visible)?
             },
+            "same" => {
+                if part.inputs.len() != 2 { fail .Shape }
+                g.derive(part.path, part.inputs, same)?
+            },
+            "choose" => {
+                if part.inputs.len() != 3 { fail .Shape }
+                g.derive(part.path, part.inputs, choose)?
+            },
+            "present" => {
+                if part.inputs.len() != 1 { fail .Shape }
+                g.derive(part.path, part.inputs, present)?
+            },
+            "all" => g.derive(part.path, part.inputs, every)?,
+            "any" => g.derive(part.path, part.inputs, any_yes)?,
             _ => fail Invalid.Shape,
         }
     }
     g.submit(move batch)?
     let _ = g.drain(2)?
+    Compiled { graph: g, mocks }
+}
+
+pub fn simulate(p: Plan) -> Report fails { Invalid, love.Error } {
+    let Compiled { graph: g, mocks } = compile_plan(p)?
     let .Some(result) = g.read(p.output) else { fail .Reference }
     let passes = result == p.expected
     Report {

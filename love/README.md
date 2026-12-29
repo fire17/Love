@@ -4,6 +4,10 @@
 
 This is a working experimental fork of Blood. The first language extension introduces contextual operations over a typed, live XO graph. The first application changes a memory reader while it is serving. Sources keep the `.blood` extension during self-hosting. The compiler built from this tree is named `lovec` in the commands below. Upstream diagnostics and tools still use Blood's names.
 
+## Make a design executable
+
+Start with [three editable histories](lab/designs/README.md). The memory design first resurrects a deleted value, then fixes it. The same World suite runs in the native checker, a WebAssembly client and a [live local service](lab/designs/README.md#serve-the-design). The current design language has string inputs, ten binding forms and one observed output. You can change internal wiring while the live service retains its data.
+
 ## Build the compiler
 
 Start at the repository root on a supported Blood development host with the [0.0.26 bootstrap](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and a working Clang toolchain. The reference upstream revision is [347a5d8](https://github.com/anomalyco/blood/tree/347a5d8c46006fc84a95affff73a202f941c3ba5). Use an empty output folder for the standard library. Keep it beside the compiler. The bootstrap and development compilers may require different standard library formats.
@@ -56,7 +60,7 @@ The [Studio engine](lab/README.md) builds a typed graph from a JSON plan. It can
 
 ## Try a running change
 
-Build this local, synthetic example on a Unix host. Use a fresh private directory for its socket. The host commits requests sequentially. It polls for readiness on nonblocking descriptors, limits a request to 16 KiB and uses a two-second per-connection deadline. A poll batch admits 15 peers alongside the listener. Each ready peer does at most one read or write before the next poll. The host sleeps without a timer when no clients are connected. A full batch applies backpressure to new clients.
+Build this local, synthetic example on a Unix host. Use a fresh private directory for its socket. The host commits requests sequentially. It polls for readiness on nonblocking descriptors, limits the original protocol to 16 KiB and the separate Workshop protocol to 128 KiB and uses a two-second per-connection deadline. A poll batch admits 15 peers alongside the listener. Each ready peer does at most one read or write before the next poll. The host sleeps without a timer when no clients are connected. A full batch applies backpressure to new clients.
 
 ```sh
 lovec build --dev relay.main -o ./target-relay
@@ -89,7 +93,7 @@ Each request has exactly the three fields above. Change their values in the foll
 | ask | owner | 0 | Unknown |
 | stop | empty string | 0 | Worker exits |
 
-The worker accepts local peers of the same OS user. It holds one in-memory environment. Anyone with that user identity and access to the socket can review or stop it. Do not route untrusted or production data here. Neither delivery nor the review log survives process death. A dropped acknowledgment leaves the outcome uncertain. This example has no retry ledger for socket commands.
+The worker accepts local peers of the same OS user. It holds one in-memory example reader and up to eight named Workshop destinations. Anyone with that user identity and access to the socket can review or stop it. Do not route untrusted or production data here. Neither delivery nor the review log survives process death. A dropped acknowledgment leaves the outcome uncertain. This example has no retry ledger for socket commands.
 
 ## What still has to be earned
 

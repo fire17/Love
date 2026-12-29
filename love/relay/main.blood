@@ -21,14 +21,30 @@ priv fn trusted(fd: std.os.Fd) -> bool needs { std.os.Libc } fails { std.os.Errn
     std.os.current_euid() == .Some(who.uid())
 }
 
-priv fn dispatch(mut state: memory.Memory, mut peer: Peer) {
+priv struct Service {
+    priv reader: memory.Memory
+    priv stations: lab.Stations
+}
+
+priv fn dispatch(mut state: Service, mut peer: Peer) {
     let line = peer.input.to_str() catch {
         std.Malformed { .. } => { peer.output = "{\"ok\":false,\"answer\":\"invalid encoding\"}\n"; return }
+    }
+    if line.starts_with("@") {
+        let c = std.json.decode<lab.Command>(line[1..line.len]) catch {
+            std.json.Bad { .. } => {
+                peer.output = "{\"ok\":false,\"answer\":\"invalid command\"}\n"
+                return
+            }
+        }
+        peer.output = std.json.encode(state.stations.send(c))
+        peer.output.push("\n")
+        return
     }
     let request = std.json.decode<memory.Request>(line) catch {
         std.json.Bad { .. } => { peer.output = "{\"ok\":false,\"answer\":\"invalid request\"}\n"; return }
     }
-    let response = state.handle(request)
+    let response = state.reader.handle(request)
     peer.stopping = response.ok && request.op == "stop"
     peer.output = std.json.encode(response)
     peer.output.push("\n")
@@ -37,7 +53,7 @@ priv fn dispatch(mut state: memory.Memory, mut peer: Peer) {
 @derive(Copy, Eq)
 priv enum Progress { Wait, Close, Stop }
 
-priv fn advance(mut state: memory.Memory, mut peer: Peer) -> Progress needs { std.os.Libc } {
+priv fn advance(mut state: Service, mut peer: Peer) -> Progress needs { std.os.Libc } {
     if peer.output.is_empty() {
         let buf: [u8; 512] = [0; 512]
         let count = std.os.recv(peer.fd, mut buf) catch {
@@ -49,7 +65,9 @@ priv fn advance(mut state: memory.Memory, mut peer: Peer) -> Progress needs { st
         if count == 0 { return .Close }
         for i in 0..count {
             if buf[i] == 10 { dispatch(mut state, mut peer); break }
-            if peer.input.len() >= 16384 { return .Close }
+            if peer.input.len() >= 16384 && (peer.input.byte(0) != 64 || peer.input.len() >= 131072) {
+                return .Close
+            }
             peer.input.push_byte(buf[i])
         }
         return .Wait
@@ -67,7 +85,7 @@ priv fn advance(mut state: memory.Memory, mut peer: Peer) -> Progress needs { st
     if peer.stopping { .Stop } else { .Close }
 }
 
-priv fn drive(listener: std.os.Fd, mut state: memory.Memory, mut peers: Vec<Peer>)
+priv fn drive(listener: std.os.Fd, mut state: Service, mut peers: Vec<Peer>)
     needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
     loop {
         let count = peers.len_linear()
@@ -119,7 +137,7 @@ priv fn drive(listener: std.os.Fd, mut state: memory.Memory, mut peers: Vec<Peer
 
 priv fn serve(path: str) needs { std.sys.Clock, std.os.Libc, std.sys.Stdio }
     fails { std.os.Errno, std.sys.IoError, love.Error, love.Decision } {
-    let state = memory.Memory.new()?
+    let state = Service { reader: memory.Memory.new()?, stations: lab.Stations.new() }
     let listener = std.os.unix_listen_with_mode(path, 32, 384)?
     defer std.os.close_quiet(move listener)
     std.os.set_nonblocking(listener)?
