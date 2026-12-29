@@ -1,0 +1,93 @@
+namespace flow
+
+/// A user request names an input. A purpose names a service across bindings.
+@derive(std.Json)
+pub struct Intent {
+    pub target: str
+    pub text: str
+    pub line: u64
+}
+
+/// A possible route, independent of whether a guard allowed it in one run.
+/// A terminal signal has no subscriber. Event and state names use separate
+/// fields from service names so a service can share a name with a signal.
+@derive(std.Json)
+pub struct Route {
+    pub sender: str
+    pub signal: str
+    pub receiver: str
+    pub line: u64
+}
+
+priv fn ports(service: Service) -> Vec<str> {
+    let result: Vec<str> = []
+    for step in service.steps {
+        if step.kind == "emit" || step.kind == "set" {
+            let key = "${step.kind} ${step.name}"
+            if !result.contains(key) { result.push(move key) }
+        }
+    }
+    result.sort()
+    result
+}
+
+priv fn routes(sender: str, topic: str, line: u64, services: Vec<Service>, mut out: Vec<Route>) {
+    let start = out.len()
+    for s in services {
+        if s.trigger == topic {
+            out.push(move Route { sender: sender.clone(), signal: topic.clone(), receiver: s.name.clone(), line })
+        }
+    }
+    if start == out.len() {
+        out.push(move Route { sender: sender.clone(), signal: topic.clone(), receiver: "", line })
+    }
+}
+
+// Keep subscription order fixed by the first declaration. A missing
+// implementation is a design gap and remains a mock in the primary plan.
+priv fn project(mut p: Plan) -> str {
+    for r in p.requests {
+        let found = false
+        for i in p.inputs { if i.name == r.target { found = true } }
+        if !found { return issue(r.line, "Request needs a declared input") }
+    }
+    for d in p.purposes {
+        let found = false
+        for s in p.services { if s.name == d.target { found = true } }
+        if !found { return issue(d.line, "Purpose needs a declared service") }
+    }
+    let bound: Vec<Service> = []
+    let seen: Set<str> = Set.new()
+    for s in p.services {
+        if seen.contains(s.name) { continue }
+        seen.insert(s.name.clone())
+        let selected = s.clone()
+        for other in p.services {
+            if other.name == s.name && other.mock != s.mock {
+                if ports(s) != ports(other) {
+                    return issue(other.line, "A mock must keep the same event and state outputs")
+                }
+                if s.mock {
+                    p.mocks.push(s.clone())
+                    selected = other.clone()
+                } else {
+                    p.mocks.push(other.clone())
+                }
+            }
+        }
+        bound.push(move selected)
+    }
+    for input in p.inputs {
+        routes("", input.name, 0, bound, mut p.routes)
+    }
+    for s in bound {
+        for op in s.steps {
+            if op.kind == "emit" || op.kind == "set" {
+                routes(s.name, op.name, op.line, bound, mut p.routes)
+            }
+        }
+    }
+    p.services = move bound
+    ""
+}
+

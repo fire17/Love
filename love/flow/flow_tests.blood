@@ -46,3 +46,23 @@ test "unsafe arithmetic returns a fault with no partial receipt" {
     let result = deliver(raw)
     assert result.contains("\"line\":9") && !result.contains("effects")
 }
+
+test "requests and purposes follow the same route across mock and service" {
+    let source = "system Arcade\nrequest pad Move the ship\npurpose thrust Limit speed\ninput pad = 4\nprocess Game\nmock thrust on pad\nemit speed = 5\nservice thrust on pad\nemit speed = value + 1\nprocess Panel\nservice show on speed\nemit label = value"
+    let p = std.json.decode<Plan>(compile_flow(source)) ?? { assert false; return }
+    assert p.services.len() == 2 && !p.services[0].mock && p.mocks.len() == 1
+    assert p.requests[0].text == "Move the ship" && p.purposes[0].target == "thrust"
+    assert p.routes.len() == 3 && p.routes[1].sender == "thrust" && p.routes[1].receiver == "show"
+    assert p.routes[2].receiver.is_empty()
+    assert compile_flow(source.replace("speed = 5", "bad = 5")).contains("same event")
+    assert compile_flow(source.replace("request pad", "request x")).contains("declared input")
+    assert compile_flow(source.replace("purpose thrust", "purpose x")).contains("declared service")
+}
+
+test "an original program gets routes with no annotations and makes no intent claims" {
+    let p = std.json.decode<Plan>(compile_flow(sample())) ?? { assert false; return }
+    assert p.requests.is_empty() && p.routes.len() == 3
+    assert p.routes[0].signal == "knob" && p.routes[0].receiver == "update"
+    let q = std.json.decode<Plan>(compile_flow(sample().replace("service ", "mock "))) ?? { assert false; return }
+    assert q.services[0].mock && q.mocks.is_empty()
+}

@@ -44,3 +44,24 @@ Build from the Love workspace with `lovec test flow` and `lovec build flow --rel
 - `love_deliver` accepts JSON containing a compiled service, a vector of state signals and an event signal. The reply lists ordered effects and the guard status. The host must supply the service from a validated plan.
 
 An application can contain up to 64 services, 64 state paths, 32 inputs and 32 tests. The editor supports up to 16 named process groups. Flow is separate from the general compiler grammar and the XO graph editor. Its present payload is one bounded integer per event.
+
+## Architecture is part of a Flow plan
+
+Every compiled plan contains routes from named inputs through services to emitted events and XO writes. The route with an empty sender originates outside the plan. An empty receiver means there is no subscriber. Routes represent possibilities, including paths behind guards.
+
+```text
+system Ventilation
+request heat Keep the room cool above 24 degrees.
+purpose fan Choose the fan setting.
+input heat = 24
+process Control
+  mock fan on heat
+    emit rpm = 300
+  service fan on heat
+    emit rpm = value > 24
+test heat 24 -> rpm 0
+```
+
+A request names an input. A purpose names a service. Unannotated plans have no author intent, so viewers should label any inferred intent. The mock and its concrete implementation share a name, input, process and set of output ports. The first declaration determines subscription order. The concrete implementation occupies the primary plan when present. Its mock is available in mocks. Unpaired mocks remain visible in services and should prevent a live activation.
+
+Open the [standalone viewer](https://love-snake.akeyo.io/atlas.html) and import a .love file. Text navigation works in the browser. The downloaded local edition includes a RealTalk adapter. Physical processes and external applications need a runtime binding.
