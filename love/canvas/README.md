@@ -36,3 +36,5 @@ Call `love_input`, `love_motion` and `love_contact` in order. Zero means invalid
 `love_install` needs distinct live, candidate and scratch buffers. It rejects invalid states or incompatible games and runs a 360-step probe before copying only indices 12–15 and 18–20. Caller ownership of all three buffers must be exclusive for the operation. The probe holds the current input fixed and does not run optional host callbacks. It establishes bounded frame validity, without any guarantee about external services or the quality of play. Restoration swaps rules, leaving the current score and tick in place.
 
 [Measurement notes](../measurements/canvas.md) describe what was compared. The portable browser shell, artwork and test harness ship separately from the language sources.
+
+Use [Casebook](casebook.md) to replay a recorded release, verify a candidate against explicit checks and keep the live state on a refusal.

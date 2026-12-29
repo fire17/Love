@@ -23,7 +23,6 @@ pub fn evidence(required: u32, seen: u32) -> u32 {
 
 /// An extra module may be wired to a catch or miss. Configure the next
 /// approach speed, reward or capture window without resetting the world.
-@export("love_react")
 pub fn react(mut s: [i32], trigger: i32, target: i32, value: i32) -> u32 {
     if valid(s) == 0 || (trigger != 2 && trigger != 3) || s[16] != trigger { return 0 }
     if target == 14 && fits(value, 20, 100) { s[14] = value; return 1 }
@@ -48,3 +47,6 @@ test "a miss may ease the next shot without changing points" {
     assert react(mut a, 3, 14, 19) == 0 && a[14] == 50
     assert react(mut a, 3, 14, 30) == 1 && a[14] == 30 && a[8] == 5
 }
+
+@export("love_react")
+pub fn exported_react(mut s: [i32], trigger: i32, target: i32, value: i32) -> u32 { react(mut s, trigger, target, value) }
