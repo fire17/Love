@@ -1,25 +1,28 @@
 namespace lab
 
 /// Choice uses the canonical "true" value. Absence never grants permission.
-priv fn same(move values: Vec<Option<str>>) -> str {
+pub fn same(move values: Vec<Option<str>>) -> str {
+    if values.len() != 2 { return "false" }
     if values[0] is .Some(a) && values[1] is .Some(b) && a == b { "true" } else { "false" }
 }
 
-priv fn choose(move values: Vec<Option<str>>) -> str {
+pub fn choose(move values: Vec<Option<str>>) -> str {
+    if values.len() != 3 { return "" }
     let i: u64 = if values[0] is .Some("true") { 1 } else { 2 }
     if values[i] is .Some(s) { s.clone() } else { "" }
 }
 
-priv fn present(move values: Vec<Option<str>>) -> str {
+pub fn present(move values: Vec<Option<str>>) -> str {
+    if values.len() != 1 { return "false" }
     if values[0] is .Some(s) && !s.is_empty() { "true" } else { "false" }
 }
 
-priv fn every(move values: Vec<Option<str>>) -> str {
+pub fn every(move values: Vec<Option<str>>) -> str {
     for v in values { if !(v is .Some("true")) { return "false" } }
     "true"
 }
 
-priv fn any_yes(move values: Vec<Option<str>>) -> str {
+pub fn any_yes(move values: Vec<Option<str>>) -> str {
     for v in values { if v is .Some("true") { return "true" } }
     "false"
 }
@@ -136,4 +139,26 @@ pub fn suite(input: [u8], mut out: [u8]) -> u32 {
     if input.len > 65536 { return 0 }
     let text = std.bytes.to_str(input) catch { std.Malformed { .. } => return 0 }
     write_response(evidence(text), mut out)
+}
+
+/// A deliberately eager inspection of one World. This graph is disposable
+/// so reading intermediate values cannot heat the serving graph's cache.
+pub fn trace(d: Design, world: str) -> Option<Vec<Fact>> {
+    let Compiled { graph: g, mocks } = compile_plan(d.plan) ?? return .None
+    let found = world == "Base"
+    let edits: Vec<love.Write<str>> = []
+    for w in d.worlds {
+        if w.name != world { continue }
+        found = true
+        for f in w.facts { edits.push(love.Write.set(f.path, f.value.clone())) }
+    }
+    if !found { return .None }
+    g.submit(move edits) ?? return .None
+    let _ = g.drain(2) ?? return .None
+    let facts: Vec<Fact> = []
+    for p in d.plan.parts {
+        let .Some(value) = g.read(p.path) else { return .None }
+        facts.push(move Fact { path: p.path.clone(), value })
+    }
+    .Some(move facts)
 }

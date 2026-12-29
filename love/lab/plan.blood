@@ -27,14 +27,14 @@ pub struct Report {
     pub graph: Vec<love.View>
 }
 
-priv fn first(move values: Vec<Option<str>>) -> str {
+pub fn first(move values: Vec<Option<str>>) -> str {
     for value in values {
         if value is .Some(s) && !s.is_empty() { return s.clone() }
     }
     ""
 }
 
-priv fn last(move values: Vec<Option<str>>) -> str {
+pub fn last(move values: Vec<Option<str>>) -> str {
     let result = ""
     for value in values {
         if value is .Some(s) && !s.is_empty() { result = s.clone() }
@@ -42,7 +42,8 @@ priv fn last(move values: Vec<Option<str>>) -> str {
     result
 }
 
-priv fn visible(move values: Vec<Option<str>>) -> str {
+pub fn visible(move values: Vec<Option<str>>) -> str {
+    if values.len() != 2 { return "" }
     if values[0] is .Some("allow") && values[1] is .Some(s) { s.clone() } else { "" }
 }
 

@@ -8,6 +8,8 @@ This is a working experimental fork of Blood. The first language extension intro
 
 Start with [three editable histories](lab/designs/README.md). The memory design first resurrects a deleted value, then fixes it. The same World suite runs in the native checker, a WebAssembly client and a [live local service](lab/designs/README.md#serve-the-design). The current design language has string inputs, ten binding forms and one observed output. You can change internal wiring while the live service retains its data.
 
+Explore [Love Workbench](workbench/README.md) to edit the same design through Worlds, wiring and source, and to inspect the rule behind Apply.
+
 ## Build the compiler
 
 Start at the repository root on a supported Blood development host with the [0.0.26 bootstrap](https://github.com/anomalyco/blood/releases/tag/v0.0.26) and a working Clang toolchain. The reference upstream revision is [347a5d8](https://github.com/anomalyco/blood/tree/347a5d8c46006fc84a95affff73a202f941c3ba5). Use an empty output folder for the standard library. Keep it beside the compiler. The bootstrap and development compilers may require different standard library formats.
@@ -21,7 +23,7 @@ BLOOD_STD_STORE=0 "$PWD/target/love/lovec" build --std-store "$PWD/target/love/s
 export PATH="$PWD/target/love:$PATH"
 export BLOOD_STD_STORE="$PWD/target/love/std-store"
 cd love
-lovec test core lab --timeout 240
+lovec test core lab workbench --timeout 480
 lovec run studio.main
 ```
 
