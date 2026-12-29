@@ -39,7 +39,7 @@ test "late corrections veto an approved reader without changing the active route
     beta.update(move Facts { owner: "Noor", visible: true })
     try { beta.promote(id)?; assert false } catch { Decision.Violated => { assert beta.generation() == 1 }, _ => ? }
     assert beta.active() == "r1"
-    assert beta.ask("owner") == "Noor"
+    assert beta.ask("owner")? == "Noor"
     assert beta.generation() == 1
 }
 
@@ -55,12 +55,12 @@ test "beta promotion and rollback keep the latest data and leave production alon
     try { beta.promote(id)?; assert false } catch { Decision.Pinned => { assert beta.generation() == 1 }, _ => ? }
     beta.pin(false)
     beta.promote(id)?
-    assert beta.ask("linked") == "Noor"
-    assert prod.ask("linked") == "Unknown"
-    assert prod.ask("owner") == "Mira"
+    assert beta.ask("linked")? == "Noor"
+    assert prod.ask("linked")? == "Unknown"
+    assert prod.ask("owner")? == "Mira"
     beta.update(move Facts { owner: "", visible: false })
     beta.rollback()?
-    assert beta.ask("owner") == "Unknown"
+    assert beta.ask("owner")? == "Unknown"
     assert beta.active() == "r1"
     assert beta.revision() == 2
     assert beta.generation() == 3
@@ -84,4 +84,19 @@ test "superseded approvals never promote a different candidate" {
     try { e.promote(a)?; assert false } catch { Decision.Superseded => { assert e.generation() == 1 }, _ => ? }
     try { e.promote(b)?; assert false } catch { Decision.Unreviewed => { assert e.generation() == 1 }, _ => ? }
     assert e.active() == "r1"
+}
+
+test "an active candidate cannot serve stale facts after a later correction" {
+    let beta = initial("Beta")?
+    let id = beta.stage(Release.new("frozen", .Implementation, stale), cases())?
+    beta.review(id, "reviewer")?
+    beta.promote(id)?
+    assert beta.ask("linked")? == "Mira"
+    beta.update(move Facts { owner: "Noor", visible: true })
+    try {
+        let _ = beta.ask("linked")?
+        assert false
+    } catch { Decision.Violated => { assert beta.revision() == 1 }, _ => ? }
+    beta.rollback()?
+    assert beta.ask("owner")? == "Noor"
 }

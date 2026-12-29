@@ -85,7 +85,9 @@ pub fn Environment.update<S,Q,A>(mut e: Environment<S,Q,A>, move state: S) {
     e.revision += 1
 }
 
-pub fn Environment.ask<S,Q,A>(e: Environment<S,Q,A>, question: Q) -> A {
+pub fn Environment.ask<S,Q,A>(e: Environment<S,Q,A>, question: Q) -> A fails { Decision } {
+    let check = e.gate
+    if !check(e.state, e.active) { fail .Violated }
     let f = e.active.reader
     f(e.state, question)
 }

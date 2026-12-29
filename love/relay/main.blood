@@ -1,95 +1,135 @@
 namespace relay
 
-/// A single owner serializes one bounded request per Unix connection.
-/// The descriptor is nonblocking. The owner sleeps in poll when idle.
-priv fn ready(fd: std.os.Fd, events: i16, deadline: u64) -> bool needs { std.sys.Clock, std.os.Libc } {
-    loop {
-        let ms = if deadline == 0 { -1i32 } else {
-            std.os.remaining_ms(deadline, std.sys.Clock.now())
-        }
-        if deadline != 0 && ms <= 0 { return false }
-        let status = std.os.term_poll(fd.borrow().raw_fd(), events, ms)
-        if status != -std.os.EINTR { return status > 0 }
-    }
+/// One request per peer. One bounded read or write per ready peer per poll.
+priv linear struct Peer {
+    priv fd: std.os.Fd
+    priv input: std.bytes.Bytes
+    priv output: str
+    priv offset: u64
+    priv deadline: u64
+    priv stopping: bool
 }
 
-priv fn receive(fd: std.os.Fd, end: u64) -> Option<str> needs { std.sys.Clock, std.os.Libc } {
-    let data = std.bytes.Bytes.new()
-    let buf: [u8; 512] = [0; 512]
-    while ready(fd, std.os.POLLIN, end) {
-        let count = std.os.recv(fd, mut buf) catch {
-            std.os.Errno { code } => {
-                if code == std.os.EAGAIN || code == std.os.EINTR { continue }
-                return .None
-            }
-        }
-        if count == 0 { return .None }
-        for i in 0..count {
-            if buf[i] == 10 {
-                let text = data.to_str() catch { _ => return .None }
-                return .Some(move text)
-            }
-            if data.len() >= 16384 { return .None }
-            data.push_byte(buf[i])
-        }
-    }
-    .None
+priv fn close_peer(move peer: Peer) needs { std.os.Libc } {
+    let Peer { fd, input, output, offset, deadline, stopping } = move peer
+    std.os.close_quiet(move fd)
 }
 
-priv fn deliver(fd: std.os.Fd, reply: str, end: u64) -> bool needs { std.sys.Clock, std.os.Libc } {
-    let body: [u8] = reply
-    let offset: u64 = 0
-    while offset < body.len {
-        if !ready(fd, std.os.POLLOUT, end) { return false }
-        let sent = std.os.send(fd, body[offset..body.len]) catch {
-            std.os.Errno { code } => {
-                if code == std.os.EAGAIN || code == std.os.EINTR { continue }
-                return false
-            }
-        }
-        if sent == 0 { return false }
-        offset += sent
-    }
-    true
-}
-
-priv fn serve_one(mut state: Memory, fd: std.os.Fd) -> bool needs { std.sys.Clock, std.os.Libc } fails { std.os.Errno } {
+priv fn trusted(fd: std.os.Fd) -> bool needs { std.os.Libc } fails { std.os.Errno } {
     std.os.set_nonblocking(fd)?
-    let peer = std.os.unix_peer(fd)?
-    if std.os.current_euid() != .Some(peer.uid()) { return false }
-    let end = std.sys.Clock.now() + 2_000_000_000
-    let .Some(line) = receive(fd, end) else { return false }
-    let request = std.json.decode<Request>(line) catch {
-        _ => {
-            let _ = deliver(fd, "{\"ok\":false,\"answer\":\"invalid request\"}\n", end)
-            return false
-        }
-    }
-    let result = state.handle(request)
-    let text = std.json.encode(result)
-    text.push("\n")
-    let received = deliver(fd, text, end)
-    received && result.ok && request.op == "stop"
+    let who = std.os.unix_peer(fd)?
+    std.os.current_euid() == .Some(who.uid())
 }
 
-priv fn serve(path: str) needs { std.sys.Clock, std.os.Libc, std.sys.Stdio }
-    fails { std.os.Errno, std.sys.IoError, love.Error, love.Decision } {
-    let state = Memory.new()?
-    let listener = std.os.unix_listen_with_mode(path, 32, 384)?
-    defer std.os.close_quiet(move listener)
-    std.os.set_nonblocking(listener)?
-    std.sys.Stdio.write_out("ready\n")?
-    while ready(listener, std.os.POLLIN, 0) {
-        let client = std.os.unix_accept(listener) catch {
+priv fn dispatch(mut state: memory.Memory, mut peer: Peer) {
+    let line = peer.input.to_str() catch {
+        std.Malformed { .. } => { peer.output = "{\"ok\":false,\"answer\":\"invalid encoding\"}\n"; return }
+    }
+    let request = std.json.decode<memory.Request>(line) catch {
+        std.json.Bad { .. } => { peer.output = "{\"ok\":false,\"answer\":\"invalid request\"}\n"; return }
+    }
+    let response = state.handle(request)
+    peer.stopping = response.ok && request.op == "stop"
+    peer.output = std.json.encode(response)
+    peer.output.push("\n")
+}
+
+@derive(Copy, Eq)
+priv enum Progress { Wait, Close, Stop }
+
+priv fn advance(mut state: memory.Memory, mut peer: Peer) -> Progress needs { std.os.Libc } {
+    if peer.output.is_empty() {
+        let buf: [u8; 512] = [0; 512]
+        let count = std.os.recv(peer.fd, mut buf) catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN || code == std.os.EINTR { return .Wait }
+                return .Close
+            }
+        }
+        if count == 0 { return .Close }
+        for i in 0..count {
+            if buf[i] == 10 { dispatch(mut state, mut peer); break }
+            if peer.input.len() >= 16384 { return .Close }
+            peer.input.push_byte(buf[i])
+        }
+        return .Wait
+    }
+    let bytes: [u8] = peer.output
+    let n = std.os.send(peer.fd, bytes[peer.offset..bytes.len]) catch {
+        std.os.Errno { code } => {
+            if code == std.os.EAGAIN || code == std.os.EINTR { return .Wait }
+            return .Close
+        }
+    }
+    if n == 0 { return .Close }
+    peer.offset += n
+    if peer.offset < bytes.len { return .Wait }
+    if peer.stopping { .Stop } else { .Close }
+}
+
+priv fn drive(listener: std.os.Fd, mut state: memory.Memory, mut peers: Vec<Peer>)
+    needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
+    loop {
+        let count = peers.len_linear()
+        let listen = if count < 15 { listener.borrow().raw_fd() } else { -1i32 }
+        let batch = std.os.poll_batch(listen, std.os.POLLIN)
+        let timeout = -1i32
+        if count > 0 {
+            let now = std.sys.Clock.now()
+            for i in 0..count {
+                let events = if peers[i].output.is_empty() { std.os.POLLIN } else { std.os.POLLOUT }
+                batch.items[i + 1] = std.os.PollFd { fd: peers[i].fd.borrow().raw_fd(), events, revents: 0 }
+                let ms = std.os.remaining_ms(peers[i].deadline, now)
+                if timeout < 0 || ms < timeout { timeout = ms }
+            }
+        }
+        let _ = std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(count + 1), timeout) catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR { continue }
+                fail std.os.Errno { code }
+            }
+        }
+        let now = std.sys.Clock.now()
+        let i = count
+        while i > 0 {
+            i -= 1
+            let step = if peers[i].deadline <= now { Progress.Close }
+                else if batch.items[i + 1].revents == 0 { Progress.Wait }
+                else { advance(mut state, mut peers[i]) }
+            if step is .Stop { return }
+            if step is .Close {
+                let client = peers.swap_remove(i) catch { std.NotFound { .. } => return }
+                close_peer(move client)
+            }
+        }
+        if batch.items[0].revents == 0 { continue }
+        let fd = std.os.unix_accept(listener) catch {
             std.os.Errno { code } => {
                 if code == std.os.EINTR || code == std.os.EAGAIN { continue }
                 fail std.os.Errno { code }
             }
         }
-        defer std.os.close_quiet(move client)
-        if serve_one(mut state, client) ?? false { break }
+        if !(trusted(fd) ?? false) { std.os.close_quiet(move fd); continue }
+        peers.push_linear(move Peer {
+            fd, input: std.bytes.Bytes.new(), output: "", offset: 0,
+            deadline: now + 2_000_000_000, stopping: false
+        })
     }
+}
+
+priv fn serve(path: str) needs { std.sys.Clock, std.os.Libc, std.sys.Stdio }
+    fails { std.os.Errno, std.sys.IoError, love.Error, love.Decision } {
+    let state = memory.Memory.new()?
+    let listener = std.os.unix_listen_with_mode(path, 32, 384)?
+    defer std.os.close_quiet(move listener)
+    std.os.set_nonblocking(listener)?
+    std.sys.Stdio.write_out("ready\n")?
+    let peers: Vec<Peer> = Vec.new_linear<Peer>()
+    let fault: Option<std.os.Errno> = .None
+    try { drive(listener, mut state, mut peers)? } catch { e => { fault = .Some(e) } }
+    Vec.drain_with<Peer>(move peers, |move p: Peer| { close_peer(move p) })
     std.os.unlink(path)?
+    if fault is .Some(e) { fail e }
 }
 
 pub fn main() fails { std.os.Errno, std.sys.IoError, love.Error, love.Decision } {

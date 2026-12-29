@@ -17,7 +17,7 @@ BLOOD_STD_STORE=0 "$PWD/target/love/lovec" build --std-store "$PWD/target/love/s
 export PATH="$PWD/target/love:$PATH"
 export BLOOD_STD_STORE="$PWD/target/love/std-store"
 cd love
-lovec test core
+lovec test core lab
 lovec run studio.main
 ```
 
@@ -47,12 +47,16 @@ The first display result is 14. The replacement adds one to the next quote and t
 - Links refer to handler slots. Rebinding affects work dispatched after the change. Use link handles only on the graph that issued them. Cancel is idempotent. Applications own link lifetimes. Capture-free functions are pure here. A formula reads its explicitly declared dependencies, and a cycle is rejected before replacing an existing definition.
 - A passive `peek` never forces a dirty value. A `read` does. `inspect` returns value-free descriptors and applies a caller-provided path filter to nodes and neighboring links. A UI can draw these descriptors without evaluating formulas. The filter is a presentation control. Authorization belongs at the data owner.
 - The mailbox admits at most 1,024 outstanding batches. A budget refusal leaves remaining work queued. Feedback can be resumed or cancelled. Batch size, graph growth, CPU cost of user functions and cancellation of a running callback are outside this bound.
-- `Release`, `Environment` and `World` are typed runtime values. A proposed reader faces examples and a destination-supplied live check. A review ticket is local to its destination. The gate runs again at activation, pinning blocks change, and rollback revalidates the prior reader against current facts. An environment has one owner. The application authenticates reviewers. The release origin is a trusted author declaration.
+- `Release`, `Environment` and `World` are typed runtime values. A proposed reader faces examples and a destination-supplied live check. A review ticket is local to its destination. The gate runs again at activation and on each read. A newly invalid reader fails closed. Pinning blocks change, and rollback revalidates the prior reader against current facts. An environment has one owner. The application authenticates reviewers. The release origin is a trusted author declaration.
 - [OrderBook](core/orders.blood) supports a one-unit checkout example with stable intent identity and a writer generation. Its test serializes and recovers a JSON checkpoint after the first dispatch. Real storage must supply atomic persistence, and a remote provider must support reconciliation. No financial service is connected.
+
+## Simulate before coding
+
+The [Studio engine](lab/README.md) builds a typed graph from a JSON plan. It can stand in for a missing service, validate connections, evaluate one requested outcome, and replay deployment histories in WebAssembly. The native relay and the replay engine use the same [reader definitions](memory/memory.blood).
 
 ## Try a running change
 
-Build this local, synthetic example on a Unix host. Use a fresh private directory for its socket. The host commits requests sequentially. It polls for readiness on nonblocking descriptors, limits a request to 16 KiB and uses a two-second per-connection deadline. One slow connection can delay others for that interval.
+Build this local, synthetic example on a Unix host. Use a fresh private directory for its socket. The host commits requests sequentially. It polls for readiness on nonblocking descriptors, limits a request to 16 KiB and uses a two-second per-connection deadline. A poll batch admits 15 peers alongside the listener. Each ready peer does at most one read or write before the next poll. The host sleeps without a timer when no clients are connected. A full batch applies backpressure to new clients.
 
 ```sh
 lovec build --dev relay.main -o ./target-relay

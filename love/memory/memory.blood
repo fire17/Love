@@ -1,4 +1,4 @@
-namespace relay
+namespace memory
 
 @derive(std.Json)
 pub struct Request {
@@ -69,7 +69,7 @@ priv fn candidate(name: str) -> love.Release<str,str,str> fails { love.Decision 
 
 priv fn apply(mut m: Memory, r: Request, mut ticket: u64) -> str fails { love.Decision, love.Error } {
     match r.op {
-        "ask" => m.env.ask(r.arg),
+        "ask" => m.env.ask(r.arg)?,
         "correct" | "forget" => {
             let owner = if r.op == "forget" { "" } else { r.arg.clone() }
             m.graph.put("input.owner", move owner)?
@@ -105,7 +105,11 @@ pub fn Memory.handle(mut m: Memory, r: Request) -> Response {
         love.Decision.Unreviewed => { ok = false; "review required" },
         love.Decision.Pinned => { ok = false; "pinned" },
         love.Decision.Superseded => { ok = false; "superseded" },
-        _ => { ok = false; "request refused" },
+        love.Decision.NoPrevious => { ok = false; "no rollback available" },
+        love.Decision.NoProposal => { ok = false; "unknown command or proposal" },
+        love.Decision.EmptySuite => { ok = false; "missing scenarios" },
+        love.Error.Full | love.Error.Budget => { ok = false; "busy" },
+        love.Error.Cycle | love.Error.Unbound | love.Error.DerivedWrite | love.Error.Duplicate | love.Error.EmptyPath => { ok = false; "invalid graph" },
     }
     let graph: Vec<love.View> = if r.op == "inspect" {
         m.graph.inspect { path => !path.is_empty() }

@@ -2,7 +2,7 @@ Package {
     name: "relay"
     entry: "relay.main"
     src: "."
-    deps: [Dep { name: "love" }]
+    deps: [Dep { name: "love" }, Dep { name: "memory" }]
     caps: [.Stdio, .Env, .Net, .Clock, .Fs]
     ffi: Ffi {}
 }

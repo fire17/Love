@@ -1,0 +1,51 @@
+namespace lab
+
+priv fn owner_plan(access: str) -> Plan {
+    Plan {
+        name: "Playback", expected: "Noor", output: "screen.owner",
+        parts: [
+            Part { path: "screen.owner", kind: "visible", inputs: ["acl", "best"], value: "" },
+            Part { path: "best", kind: "first", inputs: ["index", "wiki"], value: "" },
+            Part { path: "index", kind: "input", inputs: [], value: "" },
+            Part { path: "wiki", kind: "mock", inputs: [], value: "Noor" },
+            Part { path: "unused", kind: "last", inputs: ["index", "wiki"], value: "" },
+            Part { path: "acl", kind: "input", inputs: [], value: access.clone() }
+        ]
+    }
+}
+
+test "a future reader can be modeled before its implementation exists" {
+    let plan = owner_plan("allow")
+    let result = simulate(plan)?
+    assert result.result == "Noor"
+    assert result.computed == 2
+    assert result.mocks == ["wiki"]
+    assert result.passes
+    let restricted = simulate(owner_plan("deny"))?
+    assert restricted.result == ""
+    assert !restricted.passes
+}
+
+test "a missing wire and a feedback cycle both invalidate the whole rehearsal" {
+    let plan = owner_plan("allow")
+    plan.parts[0].inputs = ["acl", "missing"]
+    try {
+        let _ = simulate(plan)?
+        assert false
+    } catch { Invalid.Reference => { assert plan.parts.len() == 6 }, _ => ? }
+    plan.parts[0].inputs = ["acl", "screen.owner"]
+    try {
+        let _ = simulate(plan)?
+        assert false
+    } catch { love.Error.Cycle => { assert plan.output == "screen.owner" }, _ => ? }
+}
+
+test "a mock can be replaced by a real path without rewriting any consumer" {
+    let plan = owner_plan("allow")
+    plan.parts.push(move Part { path: "ledger", kind: "input", inputs: [], value: "Noor" })
+    plan.parts[3] = move Part { path: "wiki", kind: "first", inputs: ["ledger"], value: "" }
+    let result = simulate(plan)?
+    assert result.mocks.is_empty()
+    assert result.passes
+    assert result.computed == 3
+}
