@@ -4,6 +4,10 @@
 
 This is a working experimental fork of Blood. The first language extension introduces contextual operations over a typed, live XO graph. The first application changes a memory reader while it is serving. Sources keep the `.blood` extension during self-hosting. The compiler built from this tree is named `lovec` in the commands below. Upstream diagnostics and tools still use Blood's names.
 
+## Explore a live application
+
+The [Agent Wayz engine](drive/README.md) computes real map projections, replay, constrained schedules and camera transforms. Its [Flow model](drive/wayz.love) links requests to mock services for isolated experiments. See [Flow](flow/README.md) for generating a map from a new design.
+
 ## Make a design executable
 
 Start with [three editable histories](lab/designs/README.md). The memory design first resurrects a deleted value, then fixes it. The same World suite runs in the native checker, a WebAssembly client and a [live local service](lab/designs/README.md#serve-the-design). The current design language has string inputs, ten binding forms and one observed output. You can change internal wiring while the live service retains its data.
