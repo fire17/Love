@@ -1,0 +1,8 @@
+Package {
+    name: "relay"
+    entry: "relay.main"
+    src: "."
+    deps: [Dep { name: "love" }]
+    caps: [.Stdio, .Env, .Net, .Clock, .Fs]
+    ffi: Ffi {}
+}

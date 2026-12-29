@@ -1,0 +1,104 @@
+namespace relay
+
+/// A single owner serializes one bounded request per Unix connection.
+/// The descriptor is nonblocking. The owner sleeps in poll when idle.
+priv fn ready(fd: std.os.Fd, events: i16, deadline: u64) -> bool needs { std.sys.Clock, std.os.Libc } {
+    loop {
+        let ms = if deadline == 0 { -1i32 } else {
+            std.os.remaining_ms(deadline, std.sys.Clock.now())
+        }
+        if deadline != 0 && ms <= 0 { return false }
+        let status = std.os.term_poll(fd.borrow().raw_fd(), events, ms)
+        if status != -std.os.EINTR { return status > 0 }
+    }
+}
+
+priv fn receive(fd: std.os.Fd, end: u64) -> Option<str> needs { std.sys.Clock, std.os.Libc } {
+    let data = std.bytes.Bytes.new()
+    let buf: [u8; 512] = [0; 512]
+    while ready(fd, std.os.POLLIN, end) {
+        let count = std.os.recv(fd, mut buf) catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN || code == std.os.EINTR { continue }
+                return .None
+            }
+        }
+        if count == 0 { return .None }
+        for i in 0..count {
+            if buf[i] == 10 {
+                let text = data.to_str() catch { _ => return .None }
+                return .Some(move text)
+            }
+            if data.len() >= 16384 { return .None }
+            data.push_byte(buf[i])
+        }
+    }
+    .None
+}
+
+priv fn deliver(fd: std.os.Fd, reply: str, end: u64) -> bool needs { std.sys.Clock, std.os.Libc } {
+    let body: [u8] = reply
+    let offset: u64 = 0
+    while offset < body.len {
+        if !ready(fd, std.os.POLLOUT, end) { return false }
+        let sent = std.os.send(fd, body[offset..body.len]) catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN || code == std.os.EINTR { continue }
+                return false
+            }
+        }
+        if sent == 0 { return false }
+        offset += sent
+    }
+    true
+}
+
+priv fn serve_one(mut state: Memory, fd: std.os.Fd) -> bool needs { std.sys.Clock, std.os.Libc } fails { std.os.Errno } {
+    std.os.set_nonblocking(fd)?
+    let peer = std.os.unix_peer(fd)?
+    if std.os.current_euid() != .Some(peer.uid()) { return false }
+    let end = std.sys.Clock.now() + 2_000_000_000
+    let .Some(line) = receive(fd, end) else { return false }
+    let request = std.json.decode<Request>(line) catch {
+        _ => {
+            let _ = deliver(fd, "{\"ok\":false,\"answer\":\"invalid request\"}\n", end)
+            return false
+        }
+    }
+    let result = state.handle(request)
+    let text = std.json.encode(result)
+    text.push("\n")
+    let received = deliver(fd, text, end)
+    received && result.ok && request.op == "stop"
+}
+
+priv fn serve(path: str) needs { std.sys.Clock, std.os.Libc, std.sys.Stdio }
+    fails { std.os.Errno, std.sys.IoError, love.Error, love.Decision } {
+    let state = Memory.new()?
+    let listener = std.os.unix_listen_with_mode(path, 32, 384)?
+    defer std.os.close_quiet(move listener)
+    std.os.set_nonblocking(listener)?
+    std.sys.Stdio.write_out("ready\n")?
+    while ready(listener, std.os.POLLIN, 0) {
+        let client = std.os.unix_accept(listener) catch {
+            std.os.Errno { code } => {
+                if code == std.os.EINTR || code == std.os.EAGAIN { continue }
+                fail std.os.Errno { code }
+            }
+        }
+        defer std.os.close_quiet(move client)
+        if serve_one(mut state, client) ?? false { break }
+    }
+    std.os.unlink(path)?
+}
+
+pub fn main() fails { std.os.Errno, std.sys.IoError, love.Error, love.Decision } {
+    provide { std.sys.Host, std.os.Libc } {
+        let args = std.os.args()
+        if args.len() != 1 {
+            std.sys.Stdio.write_out("usage: relay PRIVATE_SOCKET_PATH\n")?
+            return
+        }
+        serve(args[0])?
+    }
+}
