@@ -17,7 +17,7 @@ BLOOD_STD_STORE=0 "$PWD/target/love/lovec" build --std-store "$PWD/target/love/s
 export PATH="$PWD/target/love:$PATH"
 export BLOOD_STD_STORE="$PWD/target/love/std-store"
 cd love
-lovec test core lab
+lovec test core lab --timeout 240
 lovec run studio.main
 ```
 
@@ -93,4 +93,4 @@ The worker accepts local peers of the same OS user. It holds one in-memory envir
 
 ## What still has to be earned
 
-The working scope is a compiler extension, a typed graph, executable examples and local reader transitions. Arbitrary native code replacement, full graph-to-source editing, durable cross-process subscriptions, distributed cutover, authenticated deployment control and comprehensive platform coverage require further work. The [comparison protocol](measurements/protocol.md) defines one limited control. No general performance lead is claimed.
+The working scope is a compiler extension, a typed graph, executable examples and local reader transitions. Arbitrary native code replacement, full graph-to-source editing, durable cross-process subscriptions, distributed cutover, authenticated deployment control and comprehensive platform coverage require further work. The [measurements](measurements/README.md) include the original control, the runtime revision and the results of giving that revision to both compilers. No general performance lead is claimed.

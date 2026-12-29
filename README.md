@@ -2,7 +2,7 @@
 
 *Write it with love... - Write it in Love.*
 
-This branch extends Blood with typed, reactive XO paths and live reader replacement. [Build Love and run a release rehearsal](love/README.md) · [Read the comparison protocol](love/measurements/protocol.md)
+This branch extends Blood with typed, reactive XO paths and live reader replacement. [Build Love and run a release rehearsal](love/README.md) · [Read the measurements](love/measurements/README.md)
 
 The original Blood project documentation follows.
 
