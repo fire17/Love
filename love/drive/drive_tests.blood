@@ -49,3 +49,10 @@ test "zoom keeps a cursor on its target and fit centers the bounds" {
     assert camera(mut view, 0, 0.0, 1) == 1
     assert view[0] == 950.0 && view[1] == 550.0 && view[2] == 1.5
 }
+
+test "request motion stays pinned outside the flight and reaches its apex halfway" {
+    assert request_axis(8.0, 24.0, 6.0, -0.5) == 8.0
+    assert request_axis(8.0, 24.0, 6.0, 0.5) == 10.0
+    assert request_axis(8.0, 24.0, 6.0, 1.5) == 24.0
+    assert request_axis(24.0, 8.0, 0.0, 0.5) == 16.0
+}

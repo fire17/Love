@@ -48,3 +48,13 @@ pub fn progress(kind: u32, elapsed: f64, age: f64, size: u32, started: u32) -> f
 pub fn halt(age: f64) -> f64 {
     if age < 0.0 || age >= 3.2 { 0.0 } else { 1.0 - age / 3.2 }
 }
+
+/// Motion of a filed request in map coordinates. Use the same curve for the
+/// waypoint and trail. Clamp at both ends even if the observer misses frames.
+@export("wayz_request_axis")
+pub fn request_axis(start: f64, finish: f64, arch: f64, u: f64) -> f64 {
+    if u <= 0.0 { return start }
+    if u >= 1.0 { return finish }
+    let t = u * u * (3.0 - 2.0 * u)
+    start + (finish - start) * t - arch * 4.0 * t * (1.0 - t)
+}
