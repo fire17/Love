@@ -1,0 +1,7 @@
+Package {
+    name: "trial"
+    src: "."
+    entry: "trial.main"
+    deps: [Dep { name: "probe", allow_ffi: true }, Dep { name: "drive", allow_ffi: true }]
+    caps: [.Stdio, .Clock]
+}

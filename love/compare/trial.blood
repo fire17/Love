@@ -1,0 +1,53 @@
+namespace trial
+
+// One start, then pairs of parallel tasks and their joins. Each join also
+// lists the previous join. That dependency must survive as a hidden edge.
+priv fn route(stages: u64) -> u64 {
+    let n = 3 * stages + 1
+    let nodes = Vec.filled(8 * n, 0i32)
+    let edges = Vec.filled(n * n, 0u8)
+    for i in 0..n {
+        nodes[i * 8] = i.to_i32()
+        nodes[i * 8 + 3] = -1
+    }
+    for i in 0..stages {
+        let start = 3 * i
+        let join = (start + 3) * n
+        edges[(start + 1) * n + start] = 1
+        edges[(start + 2) * n + start] = 1
+        edges[join + start] = 1
+        edges[join + start + 1] = 1
+        edges[join + start + 2] = 1
+    }
+    if drive.roads(mut nodes, mut edges) != 1 { return 0 }
+    let checksum = 0u64
+    for i in 0..n {
+        checksum += (i + 1) * nodes[i * 8 + 6].to_u64()
+        checksum += (i + 1) * n * nodes[i * 8 + 7].to_u64()
+    }
+    for i in 0..n * n {
+        checksum += (i + 1) * edges[i].to_u64()
+    }
+    checksum
+}
+
+priv fn routes() -> u64 {
+    let total = 0u64
+    for i in 64u64..96u64 {
+        total += route(i)
+    }
+    total
+}
+
+/// Measure inside the process. Include construction and teardown in each
+/// workload, keep linking, process startup and printing outside both clocks.
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let start = std.sys.Clock.now()
+        let graph = probe.run(8192)
+        let middle = std.sys.Clock.now()
+        let roads = routes()
+        let end = std.sys.Clock.now()
+        std.sys.Stdio.write_out("${graph} ${middle - start} ${roads} ${end - middle}\n")?
+    }
+}

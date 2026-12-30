@@ -1,0 +1,104 @@
+name: Love portable
+on:
+  push:
+    branches: [love]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sdk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, platform: windows-x86_64, cpu: x86-64 }
+          - { runner: macos-15, platform: macos-arm64, cpu: apple-m1 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      BLOOD_CPU: ${{ matrix.cpu }}
+      BLOOD_JOBS: "2"
+      BLOOD_THREADS: "2"
+      BLOOD_STD_STORE: "0"
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: fork
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          path: upstream
+          ref: 347a5d8c46006fc84a95affff73a202f941c3ba5
+          persist-credentials: false
+      - name: Verify the pinned Windows seed
+        if: runner.os == 'Windows'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $env:GITHUB_REPOSITORY = 'anomalyco/blood'
+          "BLOOD_WIN_DIRECT_LLD=1" >> $env:GITHUB_ENV
+          ./fork/.github/release/seed-windows.ps1 -Mode install
+      - name: Verify the pinned Apple silicon seed
+        if: runner.os == 'macOS'
+        working-directory: fork
+        shell: bash
+        run: |
+          test "$(uname -m)" = arm64
+          BLOOD_RELEASE_REPO=anomalyco/blood .github/release/seed.sh macos-arm64
+          echo "B0_BLOOD=$RUNNER_TEMP/seed/blood" >> "$GITHUB_ENV"
+      - name: Bootstrap both release compilers and their own standard stores
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          clang --version
+          if ($IsWindows) { lld-link --version }
+          $kit = Join-Path $PWD kit
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          foreach ($build in @(@('fork', $kit, 'lovec'), @('upstream', "$kit/baseline", 'blood'))) {
+            $src, $dest, $name = $build
+            $env:BLOOD_CACHE_DIR = Join-Path $env:RUNNER_TEMP "build-$name"
+            Push-Location $src
+            New-Item -ItemType Directory "$dest/bin" -Force | Out-Null
+            $exe = "$dest/bin/$name$ext"
+            & $env:B0_BLOOD build blood.drive.main -o $exe
+            & $exe --version
+            & $exe build --std-store "$dest/std-store"
+            Pop-Location
+          }
+      - name: Package sources and provenance
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git -C fork archive --format=tar.gz -o ../kit/source.tar.gz HEAD
+          mkdir kit/sources
+          tar -xzf kit/source.tar.gz -C kit/sources love skills
+          Copy-Item fork/LICENSE, fork/THIRD-PARTY-NOTICES.md, fork/UNICODE-LICENSE.txt, fork/love/portable/README.md kit
+          "Love $(git -C fork rev-parse HEAD)", "Blood $(git -C upstream rev-parse HEAD)", "CPU $env:BLOOD_CPU", (clang --version) | Set-Content kit/BUILD.txt
+          Set-Location kit
+          Get-ChildItem -Recurse -Force -File | Sort-Object FullName | ForEach-Object {
+            $path = [IO.Path]::GetRelativePath($PWD.Path, $_.FullName).Replace('\','/')
+            "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $path"
+          } | Set-Content -Encoding utf8NoBOM ../SHA256SUMS
+          Move-Item ../SHA256SUMS .
+      - name: Smoke test the packaged compilers outside both checkouts
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Copy-Item kit -Recurse -Destination "$env:RUNNER_TEMP/Love kit"
+          Set-Location "$env:RUNNER_TEMP/Love kit/sources/love"
+          $env:BLOOD_CACHE_DIR = Join-Path $env:RUNNER_TEMP smoke
+          $env:BLOOD_STD_STORE = (Resolve-Path ../../baseline/std-store).Path
+          & ../../baseline/bin/blood run ../skills/blood/examples/hello.blood
+          $env:BLOOD_STD_STORE = (Resolve-Path ../../std-store).Path
+          & ../../bin/lovec test core drive dispatch --timeout 480
+          $demo = & ../../bin/lovec run studio.main
+          $demo
+          if ($demo -notcontains 'Before 14, after 22, pending 0') { throw 'XO update or hot swap failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: love-${{ matrix.platform }}
+          path: kit/
+          include-hidden-files: true
+          if-no-files-found: error

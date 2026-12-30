@@ -1,0 +1,10 @@
+namespace trial
+
+test "single destination and one fork with a redundant dependency" {
+    assert route(0) == 1
+    assert route(1) == 171
+}
+
+test "all benchmark sizes produce the expected route checksum" {
+    assert routes() == 1096619048
+}
