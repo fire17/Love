@@ -116,6 +116,16 @@ function command(file, args, context) {
   return run.stdout
 }
 
+// Release builds embed a different image ID for each compiler. Compare only
+// the language version and full store vintage from the machine-readable CLI.
+function compilerVersion(text) {
+  const info = JSON.parse(text)
+  assert.equal(info.ok, true, 'Compiler did not report a valid version')
+  assert.match(info.version, /^\d+\.\d+\.\d+$/, 'Invalid compiler release')
+  assert.match(info.store_vintage, /^[0-9a-f]{64}$/, 'Invalid store vintage')
+  return { release: info.version, storeVintage: info.store_vintage }
+}
+
 function options(args) {
   const keys = ['love', 'love-std', 'blood', 'blood-std', 'out']
   const fields = Object.fromEntries(keys.map(k => [k, { type: 'string' }]))
@@ -156,6 +166,9 @@ function run(config, root, report) {
     }
     const build = report.builds[key] = { compilerSha256: hashes[key], sysrootSha256: hashFile(path.join(store, 'sysroot.k2')),
       version: command(config[key], ['--version'], context).trim(), sourcesSha256: files }
+    build.compatibility = compilerVersion(command(config[key], ['--version', '--json'], context))
+    if (key === 'blood') assert.deepEqual(build.compatibility, report.builds.love.compatibility,
+      'Expected matching compiler versions and store vintages')
     console.log('Building', key, build.compilerSha256)
     if (config.check) {
       for (const verb of ['check', 'lint', 'test']) command(config[key], [verb, 'trial/'], context)
@@ -166,7 +179,6 @@ function run(config, root, report) {
     build.executableSha256 = hashFile(executable)
     programs[key] = () => parseOutput(command(executable, [], { env, cwd }))
   }
-  assert.equal(report.builds.blood.version, report.builds.love.version, 'Expected matching compiler versions and store vintages')
   report.identicalExecutables = report.builds.love.executableSha256 === report.builds.blood.executableSha256
   report.warmups = []
   report.pairs = []
@@ -212,4 +224,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2)) }
   catch (error) { console.error(error.message); process.exitCode = 1 }
 }
-module.exports = { inputs, expected, parseOutput, order, summary, main }
+module.exports = { inputs, expected, parseOutput, order, summary, compilerVersion, main }

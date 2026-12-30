@@ -4,7 +4,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { inputs, expected, parseOutput, order, summary, main } = require('./run.cjs')
+const { inputs, expected, parseOutput, order, summary, compilerVersion, main } = require('./run.cjs')
 
 test('both projects are equivalent outside the contextual XO probe', () => {
   const { blood, love } = inputs(true)
@@ -48,4 +48,18 @@ test('a duplicate compiler fails and preserves the error report on retry', t => 
   assert.equal(JSON.parse(failed).status, 'failed')
   assert.throws(() => main(args), /EEXIST/)
   assert.equal(fs.readFileSync(file, 'utf8'), failed)
+})
+
+test('optimized builds can differ by image ID while sharing the same release and vintage', () => {
+  const info = { ok: true, version: '0.0.26', store_vintage: '3f21228b' + '0'.repeat(56), compiler: '' }
+  const read = changes => compilerVersion(JSON.stringify({ ...info, ...changes }))
+  const love = read({ compiler: '1c824a98' + 'a'.repeat(56) })
+  assert.deepEqual(love, read({ compiler: 'b'.repeat(64) }))
+  assert.deepEqual(love, read({}))
+  assert.notDeepEqual(love, read({ version: '0.0.27' }))
+  assert.notDeepEqual(love, read({ store_vintage: '3f21228b' + 'c'.repeat(56) }))
+  for (const bad of [{ ok: false }, { version: '' }, { store_vintage: '3f21228b' }, { store_vintage: null }]) {
+    assert.throws(() => read(bad))
+  }
+  assert.throws(() => compilerVersion('invalid'))
 })
