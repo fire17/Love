@@ -21,11 +21,24 @@ pub struct Notice<T> {
 @derive(Copy, Eq)
 pub struct Link {
     priv source: u64
-    priv index: u64
+    priv serial: u64
 }
 
 @derive(Copy)
-priv struct Edge { priv target: u64, priv kind: Kind, priv active: bool }
+priv struct Edge { priv target: u64, priv stamp: u64 }
+
+// The low bits store event (1) and retired (2). Serial numbers are
+// monotonic per source, so compaction never invalidates a live handle.
+priv fn Edge.serial(edge: Edge) -> u64 { edge.stamp / 4 }
+priv fn Edge.active(edge: Edge) -> bool { edge.stamp % 4 < 2 }
+priv fn Edge.kind(edge: Edge) -> Kind {
+    if edge.stamp % 2 == 1 { .Event } else { .Change }
+}
+
+// Physical route offsets are private to this index. A compaction repairs
+// the offsets for that source in one pass, in original registration order.
+@derive(Copy)
+priv struct TreeRoute { priv source: u64, priv offset: u64 }
 priv struct Node<T> {
     priv path: str
     priv value: Option<T>
@@ -36,6 +49,8 @@ priv struct Node<T> {
     priv required: bool
     priv queued: bool
     priv routes: Vec<Edge>
+    priv next_route: u64
+    priv retired: u64
     priv handler: Option<fn(move Notice<T>) -> Vec<Write<T>>>
 }
 
@@ -43,19 +58,20 @@ pub struct Graph<T> {
     priv same: Option<fn(T, T) -> bool>
     priv names: Map<str, u64>
     priv nodes: Vec<Node<T>>
+    priv trees: Vec<TreeRoute>
     priv revision: u64
     priv computations: u64
     priv mailbox: std.VecDeque<Turn<T>>
 }
 
 pub fn Graph.new<T>() -> Graph<T> {
-    Graph { same: .None, names: Map.new(), nodes: [], revision: 0, computations: 0, mailbox: std.VecDeque.new() }
+    Graph { same: .None, names: Map.new(), nodes: [], trees: [], revision: 0, computations: 0, mailbox: std.VecDeque.new() }
 }
 
 priv fn intern<T>(mut g: Graph<T>, path: str) -> u64 {
     if g.names.lookup(path) is .Some(id) { return id }
     let id = g.nodes.len()
-    g.nodes.push(move Node { path: path.clone(), value: .None, routes: [], handler: .None, formula: .None, inputs: [], children: [], dirty: false, required: false, queued: false })
+    g.nodes.push(move Node { path: path.clone(), value: .None, routes: [], next_route: 0, retired: 0, handler: .None, formula: .None, inputs: [], children: [], dirty: false, required: false, queued: false })
     g.names.insert(path.clone(), id)
     id
 }
@@ -160,22 +176,98 @@ priv fn connect<T: std.Storable + Clone>(mut g: Graph<T>, path: str, target: str
     if path.is_empty() { fail .EmptyPath }
     let source = intern(mut g, path)
     if kind is .Change { force(mut g, source) }
-    let index = g.nodes[source].routes.len()
-    g.nodes[source].routes.push(move Edge { target: dest, kind, active: true })
-    Link { source, index }
+    let serial = g.nodes[source].next_route
+    if serial > 4611686018427387903u64 { fail .Full }
+    g.nodes[source].next_route += 1
+    let event: u64 = if kind is .Event { 1 } else { 0 }
+    g.nodes[source].routes.push(move Edge { target: dest, stamp: serial * 4 + event })
+    Link { source, serial }
 }
 
 pub fn Graph.watch<T: std.Storable + Clone>(mut g: Graph<T>, path: str, target: str) -> Link fails { Error } {
     connect(mut g, path, target, .Change)?
 }
 
+priv fn descendant(path: str, root: str) -> bool {
+    path.len() > root.len() && path.starts_with(root) && path.byte(root.len()) == 46
+}
+
+/// Observe changes at a root and all its dot-separated descendants, including
+/// future bindings. Each notice names the actual path. No initial callback.
+pub fn Graph.watch_tree<T: std.Storable + Clone>(mut g: Graph<T>, root: str, target: str) -> Link fails { Error } {
+    let link = g.watch(root, target)?
+    for id in 0..g.nodes.len() {
+        if descendant(g.nodes[id].path, root) { force(mut g, id) }
+    }
+    let last = g.nodes[link.source].routes.len() - 1
+    g.trees.push(move TreeRoute { source: link.source, offset: last })
+    link
+}
+
 pub fn Graph.on<T: std.Storable + Clone>(mut g: Graph<T>, path: str, target: str) -> Link fails { Error } {
     connect(mut g, path, target, .Event)?
 }
 
+/// Links use increasing serial numbers. A cancelled handle cannot
+/// accidentally detach a later subscription after compaction.
 pub fn Graph.cancel<T>(mut g: Graph<T>, link: Link) {
-    if link.source < g.nodes.len() && link.index < g.nodes[link.source].routes.len() {
-        g.nodes[link.source].routes[link.index].active = false
+    if link.source >= g.nodes.len() { return }
+    let .Some(slot) = retire(mut g.nodes[link.source], link.serial) else { return }
+    for i in 0..g.trees.len() {
+        if g.trees[i].source == link.source && g.trees[i].offset == slot {
+            let _ = g.trees.try_remove(i)
+            if g.trees.cap() > 16 && g.trees.len() <= g.trees.cap() / 4 {
+                let live: Vec<TreeRoute> = Vec.with_capacity(g.trees.len())
+                for item in g.trees { live.push(item) }
+                g.trees = move live
+            }
+            break
+        }
+    }
+    compact(mut g, link.source)
+}
+
+// Compact in registration order after at least half the entries retire.
+// Keep a small buffer for the common attach, detach, attach cycle.
+priv fn retire<T>(mut node: Node<T>, serial: u64) -> Option<u64> {
+    let n = node.routes.len()
+    if n == 0 { return .None }
+    let low: u64 = 0
+    let high = n
+    while low < high {
+        let mid = low + (high - low) / 2
+        if node.routes[mid].serial() < serial { low = mid + 1 }
+        else { high = mid }
+    }
+    if low == n || node.routes[low].serial() != serial || !node.routes[low].active() { return .None }
+    node.routes[low].stamp += 2
+    node.retired += 1
+    .Some(low)
+}
+
+priv fn compact<T>(mut g: Graph<T>, source: u64) {
+    let n = g.nodes[source].routes.len()
+    let retired = g.nodes[source].retired
+    let count = n - retired
+    if count == 0 {
+        if g.nodes[source].routes.cap() > 16 { g.nodes[source].routes = [] }
+        else { g.nodes[source].routes.clear() }
+        g.nodes[source].retired = 0
+    } else if retired >= count && n >= 8 {
+        let live: Vec<Edge> = Vec.with_capacity(count)
+        let tree: u64 = 0
+        for i in 0..n {
+            let edge = g.nodes[source].routes[i]
+            if !edge.active() { continue }
+            while tree < g.trees.len() && g.trees[tree].source != source { tree += 1 }
+            if tree < g.trees.len() && g.trees[tree].offset == i {
+                g.trees[tree].offset = live.len()
+                tree += 1
+            }
+            live.push(edge)
+        }
+        g.nodes[source].routes = move live
+        g.nodes[source].retired = 0
     }
 }
 
@@ -201,11 +293,29 @@ pub fn Graph.emit<T>(mut g: Graph<T>, path: str, move value: T) fails { Error } 
     g.submit(move [Write.event(path, move value)])?
 }
 
-priv fn observed<T>(node: Node<T>) -> bool {
-    for edge in node.routes {
-        if edge.active && edge.kind is .Change { return true }
+priv fn observed<T>(g: Graph<T>, id: u64) -> bool {
+    for edge in g.nodes[id].routes {
+        if edge.active() && edge.kind() is .Change { return true }
+    }
+    for tree in g.trees {
+        if descendant(g.nodes[id].path, g.nodes[tree.source].path) { return true }
     }
     false
+}
+
+priv fn deliver<T: Clone + std.Storable>(
+    g: Graph<T>, source: u64, edge: Edge, value: T, previous: Option<T>,
+    cause: u64, mut writes: Vec<Write<T>>,
+) {
+    let .Some(f) = g.nodes[edge.target].handler else { return }
+    let call = f
+    let notice = Notice {
+        path: g.nodes[source].path.clone(), value: value.clone(),
+        previous: previous.clone(), revision: g.revision, cause, kind: edge.kind()
+    }
+    let out = call(move notice)
+    if writes.is_empty() { writes = move out }
+    else { for w in move out { writes.push(move w) } }
 }
 
 priv fn notify<T: Clone + std.Storable>(
@@ -213,17 +323,14 @@ priv fn notify<T: Clone + std.Storable>(
     cause: u64, mut writes: Vec<Write<T>>,
 ) {
     for edge in g.nodes[source].routes {
-        if !edge.active || edge.kind != kind { continue }
-        if g.nodes[edge.target].handler is .Some(f) {
-            let call = f
-            let notice = Notice {
-                path: g.nodes[source].path.clone(), value: value.clone(),
-                previous: previous.clone(), revision: g.revision, cause, kind
-            }
-            let out = call(move notice)
-            if writes.is_empty() { writes = move out }
-            else { for w in move out { writes.push(move w) } }
-        }
+        if !edge.active() || edge.kind() != kind { continue }
+        deliver(g, source, edge, value, previous, cause, mut writes)
+    }
+    if kind is .Event { return }
+    for tree in g.trees {
+        if !descendant(g.nodes[source].path, g.nodes[tree.source].path) { continue }
+        let edge = g.nodes[tree.source].routes[tree.offset]
+        deliver(g, source, edge, value, previous, cause, mut writes)
     }
 }
 
@@ -235,7 +342,7 @@ priv fn refresh<T: Clone + std.Storable + Eq>(
     for id in affected {
         if g.nodes[id].formula is .None { continue }
         g.nodes[id].dirty = true
-        if observed(g.nodes[id]) {
+        if observed(g, id) {
             demanded.push(id)
             previous.push(g.nodes[id].value.clone())
         }
@@ -373,10 +480,16 @@ pub fn Graph.inspect<T>(g: Graph<T>, allow: str -> bool) -> Vec<View> {
             if allow(g.nodes[id].path) { inputs.push(g.nodes[id].path.clone()) }
         }
         for edge in node.routes {
-            if !edge.active || !allow(g.nodes[edge.target].path) { continue }
+            if !edge.active() || !allow(g.nodes[edge.target].path) { continue }
             let path = g.nodes[edge.target].path.clone()
-            if edge.kind is .Change { watches.push(move path) }
+            if edge.kind() is .Change { watches.push(move path) }
             else { events.push(move path) }
+        }
+        for tree in g.trees {
+            let root = g.nodes[tree.source].path
+            if !descendant(node.path, root) || !allow(root) { continue }
+            let target = g.nodes[tree.source].routes[tree.offset].target
+            if allow(g.nodes[target].path) { watches.push(g.nodes[target].path.clone()) }
         }
         out.push(move View {
             path: node.path.clone(), inputs, watches, events, dirty: node.dirty,

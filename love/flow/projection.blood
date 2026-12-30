@@ -56,6 +56,34 @@ priv fn project(mut p: Plan) -> str {
         for s in p.services { if s.name == d.target { found = true } }
         if !found { return issue(d.line, "Purpose needs a declared service") }
     }
+    // Validate every binding, including a paired mock used only in simulation.
+    for name in p.views {
+        let found = false
+        for service in p.services {
+            if service.name != name { continue }
+            found = true
+            if value_of(p.states, service.trigger) is .None {
+                return issue(service.line, "A view must subscribe to state")
+            }
+            let output = false
+            for op in service.steps {
+                if op.kind == "set" { return issue(op.line, "A view cannot write state") }
+                if op.kind != "emit" { continue }
+                output = true
+                for subscriber in p.services {
+                    if subscriber.trigger == op.name { return issue(op.line, "View outputs must be terminal") }
+                    if subscriber.name == name || !p.views.contains(subscriber.name) { continue }
+                    for other in subscriber.steps {
+                        if other.kind == "emit" && other.name == op.name {
+                            return issue(op.line, "Each display output needs one view owner")
+                        }
+                    }
+                }
+            }
+            if !output { return issue(service.line, "A view needs a display output") }
+        }
+        if !found { return issue(0, "Missing view service ${name}") }
+    }
     let bound: Vec<Service> = []
     let seen: Set<str> = Set.new()
     for s in p.services {
@@ -77,17 +105,22 @@ priv fn project(mut p: Plan) -> str {
         }
         bound.push(move selected)
     }
+    p.services = move bound
+    project_routes(mut p)
+}
+
+priv fn project_routes(mut p: Plan) -> str {
+    p.routes = []
     for input in p.inputs {
-        routes("", input.name, 0, bound, mut p.routes)
+        routes("", input.name, 0, p.services, mut p.routes)
     }
-    for s in bound {
+    for s in p.services {
         for op in s.steps {
             if op.kind == "emit" || op.kind == "set" {
-                routes(s.name, op.name, op.line, bound, mut p.routes)
+                routes(s.name, op.name, op.line, p.services, mut p.routes)
+                if p.routes.len() > 4096 { return issue(op.line, "Route limit") }
             }
         }
     }
-    p.services = move bound
     ""
 }
-

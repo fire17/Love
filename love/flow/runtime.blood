@@ -61,40 +61,48 @@ priv fn eval_terms(terms: Vec<str>, lo: u64, hi: u64, bindings: Map<str, i64>) -
 /// Explicit emissions are never suppressed, even when values are identical.
 pub fn deliver(text: str) -> str {
     let q = std.json.decode<Delivery>(text) ?? return issue(0, "Invalid delivery")
-    if q.event.name != q.service.trigger || !bounded(q.event.value) { return issue(q.service.line, "Invalid event") }
+    let receipt = Receipt { effects: [], stopped: false }
+    if evaluate(q.service, q.states, q.event, mut receipt) is .Some(fault) {
+        return std.json.encode(fault)
+    }
+    std.json.encode(receipt)
+}
+
+// Native callers can borrow a compiled service and its wave snapshot directly.
+// On error the caller must discard the private, partially built receipt.
+priv fn evaluate(service: Service, states: Vec<Signal>, event: Signal, mut receipt: Receipt) -> Option<Fault> {
+    if event.name != service.trigger || !bounded(event.value) { return .Some(Fault { line: service.line, error: "Invalid event" }) }
     let env: Map<str, i64> = Map.new()
     let state: Set<str> = Set.new()
-    for s in q.states {
-        if !name_ok(s.name) || state.contains(s.name) || !bounded(s.value) { return issue(0, "Invalid state") }
+    for s in states {
+        if !name_ok(s.name) || state.contains(s.name) || !bounded(s.value) { return .Some(Fault { line: 0, error: "Invalid state" }) }
         state.insert(s.name.clone())
         env.insert(s.name.clone(), s.value)
     }
-    env.insert("value", q.event.value)
-    let effects: Vec<Effect> = []
-    let stopped = false
-    for op in q.service.steps {
-        if op.terms.len() > 31 { return issue(op.line, "Expression too long") }
-        let n = eval_terms(op.terms, 0, op.terms.len(), env) ?? return issue(op.line, "Undefined expression, zero divisor or integer out of range")
+    env.insert("value", event.value)
+    for op in service.steps {
+        if op.terms.len() > 31 { return .Some(Fault { line: op.line, error: "Expression too long" }) }
+        let n = eval_terms(op.terms, 0, op.terms.len(), env) ?? return .Some(Fault { line: op.line, error: "Undefined expression, zero divisor or integer out of range" })
         let kind = op.kind.clone()
         if kind == "when" {
-            stopped = n == 0
+            receipt.stopped = n == 0
         } else {
-            if !name_ok(op.name) { return issue(op.line, "Invalid destination") }
+            if !name_ok(op.name) { return .Some(Fault { line: op.line, error: "Invalid destination" }) }
             if kind == "set" {
-                if !state.contains(op.name) { return issue(op.line, "Unknown state") }
+                if !state.contains(op.name) { return .Some(Fault { line: op.line, error: "Unknown state" }) }
                 if env.lookup(op.name) is .Some(prev) && prev == n { kind = "same" }
                 env.insert(op.name.clone(), n)
             } else if kind == "let" {
-                if env.lookup(op.name) is .Some { return issue(op.line, "Duplicate local") }
+                if env.lookup(op.name) is .Some { return .Some(Fault { line: op.line, error: "Duplicate local" }) }
                 env.insert(op.name.clone(), n)
             } else if kind != "emit" || state.contains(op.name) {
-                return issue(op.line, "Invalid emission")
+                return .Some(Fault { line: op.line, error: "Invalid emission" })
             }
         }
-        effects.push(move Effect { line: op.line, kind, name: op.name.clone(), value: n })
-        if stopped { break }
+        receipt.effects.push(move Effect { line: op.line, kind, name: op.name.clone(), value: n })
+        if receipt.stopped { break }
     }
-    std.json.encode(Receipt { effects, stopped })
+    .None
 }
 
 priv fn send(output: str, mut out: [u8]) -> u32 {

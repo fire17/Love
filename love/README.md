@@ -4,11 +4,30 @@
 
 This is a working experimental fork of Blood. The first language extension introduces contextual operations over a typed, live XO graph. The first application changes a memory reader while it is serving. Sources keep the `.blood` extension during self-hosting. The compiler built from this tree is named `lovec` in the commands below. Upstream diagnostics and tools still use Blood's names.
 
+## Start with a cart you can change
+
+In the local distribution, open `Love Checkout/index.html` for an offline replay or `Love Checkout/Start.command` on an Apple silicon Mac with Node.js for the native process. Choose **Source** to inspect the Love code, or select a station to see its handler.
+
+Run the six checks and open beta. The same three items cost $65 with standard delivery and $60 with the proposed rule. Approve locally, apply the new rule, then increase the quantity to five. Roll back and check that five items remain at $105. A changed cart requires a fresh preview. A simulated rule can pass the examples and still be ineligible for release.
+
+The [terminal application](checkout/main.blood) keeps a [session](dispatch/shop.blood) in memory. Its [XO graph](core/graph.blood) watches `cart.lines` and every dot-separated descendant, including items created after subscription. `watch_tree` ignores similarly named branches, listens for value changes and returns a link to cancel. [Tree tests](core/tree_tests.blood) exercise these boundaries. [Release tests](dispatch/shop_tests.blood) cover approval, failed proposals and rollback. The local reviewer name is a label. The example does not authenticate users, process payments or deploy to an external system.
+
+After building the compiler below, run from this directory with the compiler and matching standard store on your path.
+
+```sh
+lovec test core dispatch --timeout 300
+lovec build --dev checkout.main -o ./checkout-demo
+printf '%s\n' '{"action":"status","argument":""}' '{"action":"test","argument":""}' '{"action":"beta","argument":""}' | ./checkout-demo
+lovec build dispatch --target wasm32-unknown --release --emit cdylib -o ./checkout.wasm
+```
+
 ## Explore a live application
 
 The [Agent Wayz engine](drive/README.md) computes map projections, schedules, replay, gestures, timeline layout, drawing commands tested in five map styles and bounded call traces. Its [Flow model](drive/wayz.love) links requests to mock services for isolated experiments. See [Flow](flow/README.md) for generating a map from a new design.
 
 ## Make a design executable
+
+Use [Love Flow](flow/README.md) to turn requests and service purposes into routes, simulate mocks, and change a running system between inputs. Its native supervisor retains state, projects declared views, traces deliveries and probes a failed input before closing an incident.
 
 Start with [three editable histories](lab/designs/README.md). The memory design first resurrects a deleted value, then fixes it. The same World suite runs in the native checker, a WebAssembly client and a [live local service](lab/designs/README.md#serve-the-design). The current design language has string inputs, ten binding forms and one observed output. You can change internal wiring while the live service retains its data.
 
@@ -56,7 +75,7 @@ The first display result is 14. The replacement adds one to the next quote and t
 
 - A graph holds one chosen payload type. Use a record, enum, JSON value or scalar. A name and its descendants have independent values. An absent read allocates no node. Paths currently use flat string keys. A typed hierarchical schema and renamed identities remain open.
 - A write submits work. A single owner applies it on `step`. All authored paths in a batch are validated before publication. A change handler receives the previous and current value, its revision and root cause. The next turn sees callback output. Watchers receive future changes. Occurrences do not coalesce. Equal state assignments have no change notification.
-- Links refer to handler slots. Rebinding affects work dispatched after the change. Use link handles only on the graph that issued them. Cancel is idempotent. Applications own link lifetimes. Capture-free functions are pure here. A formula reads its explicitly declared dependencies, and a cycle is rejected before replacing an existing definition. The [direct input check](measurements/direct-inputs.md) skips downstream formulas when their resolved inputs remain equal. Formula behavior must depend only on those values under their equality relation.
+- Links refer to handler slots. Rebinding affects work dispatched after the change. Use link handles only on the graph that issued them. Cancel is idempotent. A cancelled handle stays inert after storage is compacted. Registration order is preserved. Each source supports up to 2^62 distinct registrations over its lifetime, after which registration returns `Full`. Applications own link lifetimes. Capture-free functions are pure here. A formula reads its explicitly declared dependencies, and a cycle is rejected before replacing an existing definition. The [direct input check](measurements/direct-inputs.md) skips downstream formulas when their resolved inputs remain equal. Formula behavior must depend only on those values under their equality relation.
 - A passive `peek` never forces a dirty value. A `read` does. `inspect` returns value-free descriptors and applies a caller-provided path filter to nodes and neighboring links. A UI can draw these descriptors without evaluating formulas. The filter is a presentation control. Authorization belongs at the data owner.
 - The mailbox admits at most 1,024 outstanding batches. A budget refusal leaves remaining work queued. Feedback can be resumed or cancelled. Batch size, graph growth, CPU cost of user functions and cancellation of a running callback are outside this bound.
 - `Release`, `Environment` and `World` are typed runtime values. A proposed reader faces examples and a destination-supplied live check. A review ticket is local to its destination. The gate runs again at activation and on each read. A newly invalid reader fails closed. Pinning blocks change, and rollback revalidates the prior reader against current facts. An environment has one owner. The application authenticates reviewers. The release origin is a trusted author declaration.

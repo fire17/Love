@@ -39,6 +39,7 @@ pub struct Plan {
     pub purposes: Vec<Intent>
     pub mocks: Vec<Service>
     pub routes: Vec<Route>
+    pub views: Vec<str>
 }
 
 @derive(std.Json)
@@ -111,6 +112,12 @@ priv fn parse_line(mut p: Plan, line: u64, text: str, mut group: str, mut scope:
     if k == "system" {
         if n < 2 || text.len > 96 || !p.title.is_empty() { return "Give the system one short title" }
         p.title = text[6..text.len].trim().clone()
+        return ""
+    }
+    if k == "view" {
+        if n != 2 || !name_ok(words[1]) || p.views.contains(words[1]) { return "Use view followed by a unique service name" }
+        p.views.push(words[1].clone())
+        open = false
         return ""
     }
     if k == "request" || k == "purpose" {
@@ -199,7 +206,7 @@ priv fn parse_line(mut p: Plan, line: u64, text: str, mut group: str, mut scope:
 
 pub fn compile_flow(source: str) -> str {
     if source.len > 32768 { return issue(0, "Source exceeds 32 KiB") }
-    let p = Plan { title: "", inputs: [], states: [], services: [], tests: [], requests: [], purposes: [], mocks: [], routes: [] }
+    let p = Plan { title: "", inputs: [], states: [], services: [], tests: [], requests: [], purposes: [], mocks: [], routes: [], views: [] }
     let group = ""
     let scope: Set<str> = Set.new()
     let topics: Set<str> = Set.new()
