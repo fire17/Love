@@ -1,6 +1,6 @@
 # Love
 
-Use lovec by default. For /loveways or /love-ways read [Love Ways](skills/love-ways/SKILL.md). For Agentic Ways use [Agent Wayz in Love](skills/agent-wayz/SKILL.md).
+Default to lovec. For /loveways or /love-ways, [start the live map first](skills/love-ways/SKILL.md). For Agentic Ways [connect first](skills/agent-wayz/SKILL.md).
 
 ## Route
 
