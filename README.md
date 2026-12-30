@@ -4,6 +4,10 @@
 
 This branch extends Blood with typed, reactive XO paths and live reader replacement. [Build Love and run a release rehearsal](love/README.md) · [Read the measurements](love/measurements/README.md)
 
+[Windows and macOS SDK](love/portable/README.md) · [Love Ways for agents](skills/love-ways/SKILL.md) · [Agent Wayz](skills/agent-wayz/SKILL.md)
+
+Use the `love` branch for development. The [standalone Agent Wayz Love application](https://github.com/fire17/agent-wayz-love) is distributed separately. Its live map and native host have their own release cycle. The engines and compiler fixtures in this tree can be tested independently.
+
 The original Blood project documentation follows.
 
 ---

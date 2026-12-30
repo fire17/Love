@@ -22,3 +22,9 @@ __pycache__/
 # Generated signature indexes (regenerate via: blood-dev gen-std-sig [std|pkg])
 skills/blood/std.sig
 skills/blood/pkg.sig
+
+# Version only the project-scoped Love map entry points.
+!/.agents/skills/loveways/
+!/.agents/skills/love-ways/
+!/.agents/skills/agent-wayz/
+!/.agents/skills/agentic-ways/

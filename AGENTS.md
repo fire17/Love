@@ -1,6 +1,6 @@
-# Blood
+# Love
 
-Self-hosting programming language written in Blood (native host bindings where needed). **Goal:** seconds from edit to complete verdict (types, ownership, reaching tests), through Blood only.
+Use lovec by default. For /loveways or /love-ways read [Love Ways](skills/love-ways/SKILL.md). For Agentic Ways use [Agent Wayz in Love](skills/agent-wayz/SKILL.md).
 
 ## Route
 
