@@ -74,7 +74,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           git -C fork archive --format=tar.gz -o ../kit/source.tar.gz HEAD
           mkdir kit/sources
-          tar -xzf kit/source.tar.gz -C kit/sources love skills
+          tar -xzf kit/source.tar.gz -C kit/sources love skills .agents/skills AGENTS.md docs .github/SECURITY.md compiler/llvm/AGENTS.md pkg/ui/AGENTS.md pkg/ui/linux/AGENTS.md pkg/terminal/AGENTS.md
           Copy-Item fork/LICENSE, fork/THIRD-PARTY-NOTICES.md, fork/UNICODE-LICENSE.txt, fork/love/portable/README.md kit
           "Love $(git -C fork rev-parse HEAD)", "Blood $(git -C upstream rev-parse HEAD)", "CPU $env:BLOOD_CPU", (clang --version) | Set-Content kit/BUILD.txt
           Set-Location kit
@@ -101,4 +101,18 @@ jobs:
           name: love-${{ matrix.platform }}
           path: kit/
           include-hidden-files: true
+          if-no-files-found: error
+      - name: Check and measure both native builds
+        working-directory: kit
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ext = if ($IsWindows) { '.exe' } else { '' }
+          node --test sources/love/compare/run.test.cjs
+          node sources/love/compare/run.cjs --check --love "bin/lovec$ext" --love-std std-store --blood "baseline/bin/blood$ext" --blood-std baseline/std-store --out ../runner.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: measurements-${{ matrix.platform }}
+          path: |
+            runner.json
+            kit/BUILD.txt
           if-no-files-found: error

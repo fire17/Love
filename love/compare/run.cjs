@@ -128,6 +128,8 @@ function options(args) {
 }
 
 function run(config, root, report) {
+  const hashes = { love: hashFile(config.love), blood: hashFile(config.blood) }
+  assert.notEqual(hashes.love, hashes.blood, 'Expected two distinct compiler binaries')
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^BLOOD_/i.test(k)))
   const settings = { BLOOD_JOBS: '2' }
   if (process.arch === 'x64') settings.BLOOD_CPU = 'x86-64'
@@ -140,8 +142,6 @@ function run(config, root, report) {
   const sources = inputs(config.check)
   const programs = {}
   report.builds = {}
-  const hashes = { love: hashFile(config.love), blood: hashFile(config.blood) }
-  assert.notEqual(hashes.love, hashes.blood, 'Expected two distinct compiler binaries')
   for (const key of ['love', 'blood']) {
     const cwd = path.join(root, key, 'project')
     const store = config[key + '-std']

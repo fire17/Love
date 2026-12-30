@@ -6,7 +6,14 @@ Each kit contains `bin/lovec`, its matching `std-store`, an upstream Blood contr
 
 ## Windows x64
 
-Install PowerShell 7, Clang 16 or newer with `lld-link.exe`, and Visual Studio Build Tools with Desktop development with C++ and the Windows 10 or 11 SDK. Start PowerShell in the extracted SDK root. These commands verify file integrity, activate Love only for this shell, and test the live graph and Agent Wayz engine.
+Install PowerShell 7, Clang 16 or newer with `lld-link.exe`, and Visual Studio Build Tools with Desktop development with C++ and the Windows 10 or 11 SDK. Some files inside the sealed standard store have paths longer than 260 characters. Use PowerShell 7 to unpack the artifact into a new directory. From your download directory run
+
+```powershell
+[IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path love-windows-x86_64.zip).Path, 'C:\Love')
+Set-Location C:\Love
+```
+
+In the extracted SDK root, these commands verify file integrity, activate Love only for this shell, and test the live graph and Agent Wayz engine.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
@@ -42,13 +49,13 @@ The demo should print `Before 14, after 22, pending 0`. It replaces a handler wh
 
 Keep your work in Git outside this SDK. Sync sources, manifests and assets across computers. Rebuild native outputs on the destination. Never merge the two standard stores. For updates, extract the next SDK into a new directory, use a fresh shell and rerun your project tests. Keep the previous directory available until the new one passes.
 
-Use Node.js and run from the extracted root to compare on that computer. On macOS drop the two `.exe` suffixes. Use a fresh results filename for every trial.
+Use Node.js 22 or newer and run from the extracted root to compare on that computer. On macOS drop the two `.exe` suffixes. Use a fresh results filename for every trial.
 
 ```powershell
 node sources/love/compare/run.cjs --love bin/lovec.exe --love-std std-store --blood baseline/bin/blood.exe --blood-std baseline/std-store --out results.json
 ```
 
-Use the measured workload, outputs, trial counts and machine details when reporting results. Equal timings and Blood wins are valid outcomes. A CI smoke test gives no evidence of a speed advantage on a friend's computer.
+The separate `measurements-*` artifacts come from hosted CI runners. Use the measured workload, outputs, trial counts and machine details when reporting results. Equal timings and Blood wins are valid outcomes. A CI smoke test gives no evidence of a speed advantage on a friend's computer.
 
 ## Rebuild from source
 
@@ -64,7 +71,7 @@ $pin = Get-Content -Raw .github/release/seed.json | ConvertFrom-Json
 if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $pin.sha256.'windows-x86_64') { throw 'Seed checksum mismatch' }
 $dest = Join-Path $PWD target/love-sdk
 New-Item -ItemType Directory $dest | Out-Null
-Expand-Archive -LiteralPath $zip -DestinationPath "$dest/seed"
+[IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $zip).Path, "$dest/seed")
 $seed = @(Get-ChildItem -Recurse "$dest/seed" -File -Filter blood.exe)
 if ($seed.Count -ne 1) { throw 'Expected one seed compiler' }
 $env:BLOOD_CPU = 'x86-64'
